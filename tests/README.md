@@ -7,7 +7,7 @@ no necesitan red ni claves.
 
 ```bash
 npm run build
-node tests/smoke24.mjs  # el más reciente; cada smokeN cubre una tanda de features
+node tests/smoke25.mjs  # el más reciente; cada smokeN cubre una tanda de features
 ```
 
 Requieren `playwright-core` (`npm i -D playwright-core`) y un Chromium local:
@@ -40,3 +40,4 @@ ajusta `executablePath` al principio de cada script si tu Chromium no está en
 | smoke22.mjs | copia automática Android (espejo + restauración + blindajes + «Copia preparada…» en Stats) y contador del deck |
 | smoke23.mjs | el buscador marca lo que ya tienes con su estado real («Vista ★4», «Viendo T1·E3»…) |
 | smoke24.mjs | cachés con tope: poda de lo caducado, localStorage lleno sin perder la videoteca, tope de carátulas del service worker |
+| smoke25.mjs | primeros pasos «¿Qué has visto ya?» (rejilla, toques, añadir de golpe sin inflar la racha, saltar, sin red, sin clave) y versión en Stats |

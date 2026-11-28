@@ -25,6 +25,10 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      # antes de compilar la web: así la app sabe su número de build (Stats lo enseña)
+      - name: Fijar versionCode automatico
+        run: sed -i "s/versionCode [0-9]*/versionCode ${{ github.run_number }}/" android/app/build.gradle
+
       # BUTACA_TMDB_KEY integra la clave en el bundle para que la app funcione
       # sin que el usuario tenga que configurar nada. Solo afecta a www/ (el AAB),
       # no al index.html que se publica en GitHub Pages.
@@ -34,9 +38,6 @@ jobs:
         run: |
           npm install
           npm run android
-
-      - name: Fijar versionCode automatico
-        run: sed -i "s/versionCode [0-9]*/versionCode ${{ github.run_number }}/" android/app/build.gradle
 
       - name: Decodificar keystore
         run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > android/app/release.keystore

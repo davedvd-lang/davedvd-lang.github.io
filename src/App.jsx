@@ -8,12 +8,16 @@ import {
 import { seedLibrary, catalog } from "./data.js";
 import {
   checkSeasonUpdates, enrichPosters, freeCacheSpace, fetchClassics, fetchExtras, fetchSeasonDates, fetchTrending, hasBuiltInKey, hasOwnTmdbKey, hydrateTmdbItem, loadPosterCache,
-  loadTmdbKey, posterKey, saveTmdbKey, searchTmdb,
+  loadTmdbKey, posterKey, saveTmdbKey, searchTmdb, fetchStarterPicks,
 } from "./enrich.js";
 import { shareCard } from "./share.js";
 import { TMDB_LOGO, JUSTWATCH_LOGO } from "./brand.js";
-import { saveBlob } from "./native.js";
+import { isNative, saveBlob } from "./native.js";
 import { backupEnabled, mirrorStatus, onMirrorStatus, scheduleMirror, takeRestoredCount } from "./backup.js";
+
+/** Versión de la app (de android/app/build.gradle, ver build.mjs): Stats la enseña
+    para saber de un vistazo si la de la tienda ya es la última. */
+const APP_VERSION = typeof __BUTACA_VERSION__ !== "undefined" ? __BUTACA_VERSION__ : { name: "", code: 0 };
 
 /* ---------- helpers de dominio ---------- */
 
@@ -253,6 +257,168 @@ function Welcome({ onEnter }) {
   );
 }
 
+/* ---------- primeros pasos: «¿Qué has visto ya?» ----------
+   Quien instala Butaca llega a una videoteca vacía y, antes de que la app le sirva
+   de algo, tiene que buscar títulos uno a uno: ahí se iba la mayoría. Aquí, en un
+   minuto, toca las carátulas de lo que ya ha visto y empieza con su historial.
+   Un toque = vista; dos = la quiere ver (pelis) o la está viendo (series). */
+
+const STARTER_CYCLE = { movie: ["watched", "watchlist"], series: ["watched", "watching"] };
+const STARTER_BADGE = {
+  watched: { text: "✓ Vista", cls: "bg-mint text-ink" },
+  watchlist: { text: "＋ Por ver", cls: "bg-brass text-ink" },
+  watching: { text: "▶ Viendo", cls: "bg-snow text-ink" },
+};
+const STARTER_PAGES = 4;
+
+function QuickStart({ apiKey, onDone, onSkip }) {
+  const [tab, setTab] = useState("movie");
+  const [lists, setLists] = useState({ movie: null, series: null }); // null = cargando
+  const [pages, setPages] = useState({ movie: 1, series: 1 });
+  const [more, setMore] = useState(false);
+  const [picks, setPicks] = useState({}); // "movie:603" → { item, status }
+  const [saving, setSaving] = useState(null); // { done, total } mientras se añade
+
+  useEffect(() => {
+    for (const type of ["movie", "series"]) {
+      fetchStarterPicks(type, apiKey, 1).then((items) => setLists((l) => ({ ...l, [type]: items })));
+    }
+  }, [apiKey]);
+
+  const loadMore = async () => {
+    if (more) return;
+    setMore(true);
+    const page = pages[tab] + 1;
+    const items = await fetchStarterPicks(tab, apiKey, page);
+    setLists((l) => {
+      const have = new Set(l[tab].map((c) => c.tmdbId));
+      return { ...l, [tab]: [...l[tab], ...items.filter((c) => !have.has(c.tmdbId))] };
+    });
+    setPages((p) => ({ ...p, [tab]: page }));
+    setMore(false);
+  };
+
+  const keyOf = (c) => `${c.type}:${c.tmdbId}`;
+  const toggle = (c) => {
+    setPicks((p) => {
+      const cycle = STARTER_CYCLE[c.type];
+      const now = p[keyOf(c)]?.status;
+      const next = now ? cycle[cycle.indexOf(now) + 1] : cycle[0];
+      const copy = { ...p };
+      if (next) copy[keyOf(c)] = { item: c, status: next };
+      else delete copy[keyOf(c)];
+      return copy;
+    });
+  };
+
+  const chosen = Object.values(picks);
+  const countOf = (type) => chosen.filter((p) => p.item.type === type).length;
+  const list = lists[tab];
+  const failed = list?.length === 0; // esa pestaña no pudo cargar (sin red)
+  const offline = lists.movie?.length === 0 && lists.series?.length === 0;
+
+  const finish = async () => {
+    setSaving({ done: 0, total: chosen.length });
+    await onDone(chosen, (done) => setSaving({ done, total: chosen.length }));
+  };
+
+  return (
+    <div className="fixed inset-0 z-[60] flex flex-col bg-ink" role="dialog" aria-modal="true" aria-label="Primeros pasos">
+      <header className="px-5 pt-[max(env(safe-area-inset-top),20px)]">
+        <div className="flex items-center justify-between">
+          <p className="text-xs font-semibold tracking-widest text-brass">PRIMEROS PASOS</p>
+          {!saving && (
+            <button onClick={onSkip} className="rounded-full px-3 py-1.5 text-xs font-semibold text-fog ring-1 ring-line active:scale-95">
+              Saltar
+            </button>
+          )}
+        </div>
+        <h2 className="mt-1 text-[24px] font-extrabold leading-tight tracking-tight text-snow">¿Qué has visto ya?</h2>
+        <p className="mt-1.5 text-xs leading-relaxed text-fog">
+          Toca lo que ya has visto y Butaca arranca con tu historial.{" "}
+          <span className="text-snow">Un toque = vista</span> · dos ={" "}
+          <span className="text-snow">{tab === "series" ? "la estás viendo" : "la quieres ver"}</span>.
+        </p>
+        <div className="mt-3 flex gap-2" role="tablist">
+          {[["movie", "Pelis"], ["series", "Series"]].map(([t, label]) => (
+            <button
+              key={t}
+              role="tab"
+              aria-selected={tab === t}
+              onClick={() => setTab(t)}
+              className={`rounded-full px-4 py-1.5 text-xs font-bold transition-colors ${tab === t ? "bg-brass text-ink" : "bg-white/5 text-fog ring-1 ring-line"}`}
+            >
+              {label}{countOf(t) ? ` · ${countOf(t)}` : ""}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      <div className="mt-3 flex-1 overflow-y-auto px-5 pb-4">
+        {failed ? (
+          <p className="mt-10 text-center text-sm leading-relaxed text-fog">
+            Ahora mismo no hay conexión. Puedes saltarte esto y añadir títulos luego con el botón{" "}
+            <span className="font-bold text-brass">[+]</span>.
+          </p>
+        ) : !list ? (
+          <div className="grid grid-cols-3 gap-2.5" aria-label="Cargando">
+            {Array.from({ length: 9 }, (_, i) => <div key={i} className="aspect-[2/3] animate-pulse rounded-xl bg-panel" />)}
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-3 gap-2.5">
+              {list.map((c) => {
+                const st = picks[keyOf(c)]?.status;
+                return (
+                  <button
+                    key={c.tmdbId}
+                    onClick={() => toggle(c)}
+                    aria-label={`${c.title}${st ? ` — ${STARTER_BADGE[st].text.slice(2)}` : ""}`}
+                    aria-pressed={!!st}
+                    className="relative overflow-hidden rounded-xl bg-panel ring-1 ring-line transition-transform active:scale-95"
+                  >
+                    <img src={c.img.replace("/w342/", "/w185/")} alt="" loading="lazy" className="aspect-[2/3] w-full object-cover" />
+                    <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/85 to-transparent px-1.5 pb-1 pt-5 text-left text-[10px] font-semibold text-snow">
+                      {c.title}
+                    </span>
+                    {st && (
+                      <span className="absolute inset-0 flex items-center justify-center rounded-xl bg-ink/55 ring-2 ring-inset ring-brass">
+                        <span className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold ${STARTER_BADGE[st].cls}`}>{STARTER_BADGE[st].text}</span>
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            {pages[tab] < STARTER_PAGES && list.length > 0 && (
+              <button
+                onClick={loadMore}
+                className="mx-auto mt-4 block rounded-full bg-panel px-5 py-2 text-xs font-bold text-snow ring-1 ring-line active:scale-95"
+              >
+                {more ? "Buscando…" : "Ver más"}
+              </button>
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="border-t border-line bg-ink/95 px-5 pb-[max(env(safe-area-inset-bottom),14px)] pt-3">
+        <button
+          onClick={finish}
+          disabled={!chosen.length || !!saving}
+          className="w-full rounded-full bg-brass py-3.5 text-sm font-bold text-ink shadow-lg shadow-brass/25 transition-transform active:scale-95 disabled:bg-panel disabled:text-fog disabled:shadow-none"
+        >
+          {saving
+            ? `Preparando tu videoteca… ${saving.done}/${saving.total}`
+            : chosen.length
+              ? `Añadir ${chosen.length} a mi videoteca`
+              : offline ? "Sin conexión" : "Toca lo que ya has visto"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /* ---------- pantalla: Hoy (dashboard) ---------- */
 
 function WatchingCard({ item, onAdvance, onOpen }) {
@@ -315,7 +481,7 @@ function TonightRow({ item, onStart, onOpen }) {
   );
 }
 
-function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, onPaused, onSurprise, onDiscover }) {
+function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, onPaused, onSurprise, onDiscover, onQuickStart }) {
   const watching = lib.filter((i) => i.status === "watching");
   const watchlist = lib.filter((i) => i.status === "watchlist");
   const watched = lib.filter((i) => i.status === "watched");
@@ -350,7 +516,24 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
           <h2 className="text-lg font-bold text-snow">Sigues viendo</h2>
           <span className="text-xs font-medium text-fog">un toque = capítulo visto</span>
         </div>
-        {lib.length === 0 ? (
+        {lib.length === 0 && onQuickStart ? (
+          <div className="mx-5 rounded-3xl border border-dashed border-brass/40 bg-brass/5 p-6 text-center">
+            <span className="block text-3xl">🍿</span>
+            <span className="mt-2 block text-sm font-bold text-snow">Tu butaca está lista</span>
+            <span className="mt-1 block text-xs leading-relaxed text-fog">
+              Empieza marcando lo que ya has visto: en un minuto tienes tu historial.
+            </span>
+            <button
+              onClick={onQuickStart}
+              className="mt-3 rounded-full bg-brass px-5 py-2.5 text-sm font-bold text-ink shadow-lg shadow-brass/25 transition-transform active:scale-95"
+            >
+              ✓ Marcar lo que he visto
+            </button>
+            <button onClick={onAdd} className="mt-2 block w-full text-xs text-fog">
+              o busca un título con <span className="font-bold text-brass">[+]</span>
+            </button>
+          </div>
+        ) : lib.length === 0 ? (
           <button onClick={onAdd} className="mx-5 block w-[calc(100%-2.5rem)] rounded-3xl border border-dashed border-brass/40 bg-brass/5 p-6 text-center">
             <span className="block text-3xl">🍿</span>
             <span className="mt-2 block text-sm font-bold text-snow">Tu butaca está lista</span>
@@ -1555,6 +1738,11 @@ function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImp
           ? "Tu videoteca se guarda en este dispositivo y en la copia de tu cuenta de Google · nunca en servidores de Butaca"
           : "Tu videoteca se guarda en este dispositivo · nunca sale de él"}
       </p>
+      {APP_VERSION.name && (
+        <p className="mt-2 text-center text-[11px] text-fog/50">
+          Butaca {APP_VERSION.name}{isNative() && APP_VERSION.code > 1 ? ` (${APP_VERSION.code})` : ""}
+        </p>
+      )}
     </div>
   );
 }
@@ -1598,6 +1786,7 @@ export default function App() {
   const [welcome, setWelcome] = useState(() => {
     try { return !localStorage.getItem(WELCOME_KEY); } catch { return false; }
   });
+  const [quickStart, setQuickStart] = useState(false); // primeros pasos: «¿Qué has visto ya?»
   const [deckQuota, setDeckQuota] = useState(loadDeckQuota); // {start, count} de la tanda (cierre 12 h)
   const deckLoading = useRef(false);
   const [deckBusy, setDeckBusy] = useState(false);  // el ref no repinta: esto sí da señal visible
@@ -1765,6 +1954,40 @@ export default function App() {
     });
     if (status === "watched" && !item.rating) sayRate(`✓ «${item.title}» vista`, item.id);
     else say(`Movida a «${STATUS[status].single}»`);
+  };
+
+  /* primeros pasos: añade de golpe lo marcado en «¿Qué has visto ya?». Se hidrata
+     (temporadas, duración, géneros) de 4 en 4 para no tardar ni saturar TMDB.
+     Sin fecha de visionado ni actividad: son vistas de antes, no de hoy — no deben
+     inflar la racha, el récord del día ni «vistas este año». */
+  const addStarter = async (picks, onProgress) => {
+    const queue = picks.map((p, i) => ({ ...p, i }));
+    const out = [];
+    let done = 0;
+    const worker = async () => {
+      for (let job = queue.shift(); job; job = queue.shift()) {
+        let item = job.item;
+        try { item = await hydrateTmdbItem(item, tmdbKey); } catch { /* con lo que hay */ }
+        if (item.type === "series" && !item.seasons) item = { ...item, seasons: [{ eps: 8, watched: 0 }] };
+        if (job.status === "watched" && item.seasons) {
+          item = { ...item, seasons: item.seasons.map((s) => ({ ...s, watched: s.eps })) };
+        }
+        // el orden en que las tocaste: la primera queda arriba en «Reciente»
+        out[job.i] = { ...item, id: ++nextId, status: job.status, addedAt: Date.now() - job.i, poster: { ...item.poster } };
+        onProgress(++done);
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    const added = out.filter(Boolean);
+    setLib((L) => [...added.filter((e) => !L.some((i) => sameItem(i, e))), ...L]);
+    setQuickStart(false);
+    const following = added.filter((i) => i.status === "watching").length;
+    say(
+      following
+        ? `🍿 ¡Listo! ${added.length} en tu videoteca · toca tus series para marcar por dónde vas`
+        : `🍿 ¡Listo! ${added.length} títulos en tu videoteca`,
+      following ? 4500 : 3000
+    );
   };
 
   const addFromCatalog = async (c, status) => {
@@ -2134,7 +2357,8 @@ export default function App() {
             onStart={(it) => { setStatus(it, "watching"); }}
             onOpen={setDetailId} onAdd={() => setAddOpen(true)}
             onPaused={() => { setSeriesTab("paused"); setTab("series"); }}
-            onSurprise={surprise} onDiscover={openDiscover} />
+            onSurprise={surprise} onDiscover={openDiscover}
+            onQuickStart={tmdbKey ? () => setQuickStart(true) : null} />
         )}
         {tab === "movie" && (
           <LibraryView lib={lib} type="movie" tab={movieTab} onTab={setMovieTab} updates={updates}
@@ -2200,7 +2424,16 @@ export default function App() {
         <Welcome onEnter={() => {
           try { localStorage.setItem(WELCOME_KEY, "1"); } catch { /* nada */ }
           setWelcome(false);
+          if (tmdbKey) setQuickStart(true); // sin TMDB no hay carátulas que tocar
         }} />
+      )}
+
+      {quickStart && (
+        <QuickStart
+          apiKey={tmdbKey}
+          onDone={addStarter}
+          onSkip={() => setQuickStart(false)}
+        />
       )}
 
       {toast && (

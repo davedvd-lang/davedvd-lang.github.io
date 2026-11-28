@@ -4,6 +4,15 @@ import { build } from "esbuild";
 import { execSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
+function appVersion() {
+  try {
+    const gradle = readFileSync("android/app/build.gradle", "utf8");
+    return { name: gradle.match(/versionName "([^"]+)"/)?.[1] || "", code: Number(gradle.match(/versionCode (\d+)/)?.[1]) || 0 };
+  } catch {
+    return { name: "", code: 0 };
+  }
+}
+
 const js = (
   await build({
     entryPoints: ["src/main.jsx"],
@@ -16,6 +25,9 @@ const js = (
       "process.env.NODE_ENV": '"production"',
       // clave TMDB de serie (para el APK de la tienda): BUTACA_TMDB_KEY=xxx npm run android
       __BUTACA_TMDB_KEY__: JSON.stringify(process.env.BUTACA_TMDB_KEY || ""),
+      // versión de la app (Stats la enseña): la de android/app/build.gradle. En CI el
+      // versionCode ya viene fijado con el número de build antes de compilar.
+      __BUTACA_VERSION__: JSON.stringify(appVersion()),
     },
   })
 ).outputFiles[0].text;

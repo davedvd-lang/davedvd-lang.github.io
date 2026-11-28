@@ -166,6 +166,35 @@ export async function fetchClassics(apiKey, page = 1) {
   return out;
 }
 
+/** Rejilla de «¿Qué has visto ya?» (primeros pasos): lo más votado de siempre —lo
+    que casi todo el mundo ha visto—, mezclado con lo que se ve estos días y con
+    títulos en español. Sin repetidos y solo con carátula. Página a página. */
+export async function fetchStarterPicks(type, apiKey, page = 1) {
+  const kind = type === "series" ? "tv" : "movie";
+  const base = { api_key: apiKey, language: "es-ES", include_adult: "false", page: String(page) };
+  const get = (path, extra = {}) =>
+    getJSON(`https://api.themoviedb.org/3/${path}?${new URLSearchParams({ ...base, ...extra })}`)
+      .then((j) => (j.results || []).map((r) => mapTmdbResult({ ...r, media_type: kind })))
+      .catch(() => []); // una fuente caída no tumba las otras
+  const [always, now, spanish] = await Promise.all([
+    get(`discover/${kind}`, { sort_by: "vote_count.desc" }),
+    get(`trending/${kind}/week`),
+    get(`discover/${kind}`, { sort_by: "vote_count.desc", with_original_language: "es" }),
+  ]);
+  // en rueda: una de siempre, una de ahora, otra de siempre, una en español
+  const wheel = [always, now, always, spanish];
+  const out = [];
+  const seen = new Set();
+  while (wheel.some((src) => src.length)) {
+    for (const src of wheel) {
+      let r = src.shift();
+      while (r && (seen.has(r.tmdbId) || !r.img)) r = src.shift(); // repetida o sin carátula
+      if (r) { seen.add(r.tmdbId); out.push(r); }
+    }
+  }
+  return out;
+}
+
 /** Completa un resultado de TMDB antes de añadirlo: temporadas/duración y géneros reales. */
 export async function hydrateTmdbItem(result, apiKey) {
   const q = new URLSearchParams({ api_key: apiKey, language: "es-ES" });

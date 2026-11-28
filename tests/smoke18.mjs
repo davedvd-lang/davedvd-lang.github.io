@@ -82,7 +82,9 @@ await page.waitForTimeout(400);
 const badge = page.getByText("🗓️ T1·E2 se emitió el 28 de agosto de 2022");
 ok("toque largo: «se emitió el 28 de agosto de 2022»", (await badge.count()) > 0);
 const badgeBox = await badge.boundingBox();
-ok("la fecha sale ARRIBA, sobre el póster (no bajo el dedo)", badgeBox && badgeBox.y < 200);
+// relativo al título (no en píxeles fijos: la altura de la hoja depende de las fuentes)
+const titleBox = await page.getByRole("dialog").getByText("La casa del dragón", { exact: true }).first().boundingBox();
+ok("la fecha sale ARRIBA, sobre el póster (no bajo el dedo)", badgeBox && titleBox && badgeBox.y + badgeBox.height <= titleBox.y && badgeBox.y < box.y - 300);
 ok("el toque largo NO marcó el episodio", (await page.getByText("0/3 capítulos", { exact: false }).count()) > 0);
 await page.waitForTimeout(3500);
 ok("sigue visible pasados 3,5 s (antes moría a los 2,2 s)", (await badge.count()) > 0);
