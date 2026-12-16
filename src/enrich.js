@@ -224,11 +224,12 @@ export async function fetchExtras(item, apiKey) {
   try { cache = JSON.parse(localStorage.getItem(EXTRAS_CACHE)) || {}; } catch { cache = {}; }
   const k = `${item.type}:${item.tmdbId}`;
   const hit = cache[k];
-  if (hit && Date.now() - hit.ts < 7 * 864e5) return hit.data;
+  // (las guardadas antes de que hubiera opiniones se vuelven a pedir)
+  if (hit && Date.now() - hit.ts < 7 * 864e5 && hit.data.reviews) return hit.data;
   const kind = item.type === "series" ? "tv" : "movie";
   const q = new URLSearchParams({
     api_key: apiKey, language: "es-ES",
-    append_to_response: "videos,credits,watch/providers",
+    append_to_response: "videos,credits,watch/providers,reviews",
     include_video_language: "es,en",
   });
   const j = await getJSON(`https://api.themoviedb.org/3/${kind}/${item.tmdbId}?${q}`);
@@ -240,10 +241,47 @@ export async function fetchExtras(item, apiKey) {
   const vids = (j.videos?.results || []).filter((v) => v.site === "YouTube" && (v.type === "Trailer" || v.type === "Teaser"));
   const pick = vids.find((v) => v.iso_639_1 === "es" && v.type === "Trailer")
     || vids.find((v) => v.type === "Trailer") || vids[0];
-  const data = { providers, cast, director, trailer: pick ? `https://www.youtube.com/watch?v=${pick.key}` : "" };
+  const reviews = spanishReviews(j.reviews?.results);
+  const data = { providers, cast, director, trailer: pick ? `https://www.youtube.com/watch?v=${pick.key}` : "", reviews };
   cache[k] = { ts: Date.now(), data };
   saveCache(EXTRAS_CACHE, cache, 7 * 864e5);
   return data;
+}
+
+/* Opiniones de usuarios de TMDB, solo en español. Se piden con language=es-ES y,
+   por si acaso se cuela alguna en otro idioma, se filtran aquí contando palabras
+   muy españolas frente a muy inglesas. Texto limpio de markdown y recortado (va a
+   la caché). Hay pocas en español: la ficha siempre ofrece FilmAffinity aparte. */
+const ES_WORDS = /\b(que|de|la|el|los|las|una|por|para|con|pero|muy|más|es|está|esta|película|serie|como|del|al|se|lo|su)\b/gi;
+const EN_WORDS = /\b(the|and|of|to|is|it|this|that|with|was|but|for|movie|film|are|not|you|have)\b/gi;
+
+export function looksSpanish(text = "") {
+  const es = (text.match(ES_WORDS) || []).length;
+  const en = (text.match(EN_WORDS) || []).length;
+  return es >= 4 && es > en * 2;
+}
+
+const cleanReview = (t = "") => t
+  .replace(/\r/g, "")
+  .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")   // [texto](enlace) → texto
+  .replace(/(\*\*|__|\*|~~)/g, "")             // negritas/cursivas/tachados
+  .replace(/^#+\s*/gm, "")                       // títulos
+  .replace(/\n{3,}/g, "\n\n")
+  .trim();
+
+function spanishReviews(results = []) {
+  return results
+    .filter((r) => looksSpanish(r.content))
+    .slice(0, 3)
+    .map((r) => {
+      const text = cleanReview(r.content);
+      return {
+        author: r.author_details?.name || r.author || r.author_details?.username || "Anónimo",
+        rating: typeof r.author_details?.rating === "number" ? r.author_details.rating : null, // 0–10
+        date: r.created_at || "",
+        text: text.length > 1500 ? `${text.slice(0, 1500).trimEnd()}…` : text,
+      };
+    });
 }
 
 /* ---------- fechas de emisión por episodio (toque largo en la rejilla) ---------- */

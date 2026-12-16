@@ -7,7 +7,7 @@ no necesitan red ni claves.
 
 ```bash
 npm run build
-node tests/smoke26.mjs  # el más reciente; cada smokeN cubre una tanda de features
+node tests/smoke27.mjs  # el más reciente; cada smokeN cubre una tanda de features
 ```
 
 Requieren `playwright-core` (`npm i -D playwright-core`) y un Chromium local:
@@ -42,3 +42,4 @@ ajusta `executablePath` al principio de cada script si tu Chromium no está en
 | smoke24.mjs | cachés con tope: poda de lo caducado, localStorage lleno sin perder la videoteca, tope de carátulas del service worker |
 | smoke25.mjs | primeros pasos «¿Qué has visto ya?» (rejilla, toques, añadir de golpe sin inflar la racha, saltar, sin red, sin clave) y versión en Stats |
 | smoke26.mjs | botón «atrás» (capas apiladas, tráiler, vista previa → ficha, pestañas, Descubrir, sin «atrás» fantasma) y Mejores/Peores + filtro por estrellas |
+| smoke27.mjs | opiniones en español en la ficha (filtro de idioma, markdown limpio, «Leer más», FilmAffinity, caché antigua renovada) |

@@ -811,6 +811,52 @@ function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResu
 
 /* ---------- ficha (bottom sheet) ---------- */
 
+/* Opiniones en la ficha: reseñas en español de usuarios de TMDB (llegan con los
+   extras, ver fetchExtras) y, siempre, el salto a FilmAffinity, que es donde más
+   opiniones en español hay. */
+function Reviews({ item, reviews }) {
+  const [open, setOpen] = useState(null); // índice de la reseña desplegada
+  const filmaffinity = `https://www.filmaffinity.com/es/search.php?stext=${encodeURIComponent(item.title)}`;
+  return (
+    <section aria-label="Opiniones">
+      <div className="mb-2 flex items-baseline justify-between">
+        <h3 className="text-base font-bold text-snow">Opiniones</h3>
+        <span className="text-[11px] text-fog/60">en español · usuarios de TMDB</span>
+      </div>
+      {reviews.length > 0 ? (
+        <div className="space-y-2">
+          {reviews.map((r, i) => (
+            <article key={i} className="rounded-2xl bg-panel2 p-3.5 ring-1 ring-line">
+              <p className="flex flex-wrap items-center gap-x-1.5 text-xs font-semibold text-snow">
+                {r.author}
+                {r.rating != null && <span className="font-bold text-brass">★ {r.rating}/10</span>}
+                {r.date && (
+                  <span className="font-normal text-fog/60">
+                    · {new Date(r.date).toLocaleDateString("es-ES", { month: "short", year: "numeric" })}
+                  </span>
+                )}
+              </p>
+              <p className={`mt-1.5 whitespace-pre-line text-xs leading-relaxed text-fog ${open === i ? "" : "line-clamp-4"}`}>
+                {r.text}
+              </p>
+              {r.text.length > 220 && (
+                <button onClick={() => setOpen(open === i ? null : i)} className="mt-1 text-xs font-bold text-brass">
+                  {open === i ? "Leer menos" : "Leer más"}
+                </button>
+              )}
+            </article>
+          ))}
+        </div>
+      ) : (
+        <p className="text-xs leading-relaxed text-fog">Aún nadie ha escrito una opinión en español en TMDB.</p>
+      )}
+      <a href={filmaffinity} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-bold text-brass">
+        Más críticas en FilmAffinity ↗
+      </a>
+    </section>
+  );
+}
+
 function DetailSheet({ item, preview = false, extras, update, onApplyUpdate, onNote, onShare, onClose, onSetStatus, onSetEpisode, onEpisodeDate, onAdvance, onRate, onRewatch, onRemove }) {
   const isSeries = item.type === "series";
   const prog = isSeries ? seriesProgress(item) : null;
@@ -1117,6 +1163,8 @@ function DetailSheet({ item, preview = false, extras, update, onApplyUpdate, onN
               </div>
             </>
           )}
+
+          {Array.isArray(extras?.reviews) && <Reviews item={item} reviews={extras.reviews} />}
 
           {!preview && (
             <button
