@@ -70,6 +70,15 @@ set "BUTACA_TMDB_KEY=tu_clave_aqui" && npm run android # Windows (cmd)
   WebView de Android. Si pasa, la solución es usar los plugins `@capacitor/filesystem` +
   `@capacitor/share` para guardar/compartir el archivo — pídemelo y lo integro.
 
+## Botón «atrás»
+
+Desde la 1.5 el plugin `@capacitor/app` recibe el botón (o gesto) de volver de Android
+y `src/back.js` lo convierte en «atrás» del historial: cierra lo que haya encima
+(tráiler → ficha → buscador / Descubrir / primeros pasos), desde Pelis/Series/Stats
+vuelve a Hoy, y sin nada abierto minimiza la app. Antes, sin el plugin, Android
+cerraba la app aunque hubiera una ficha abierta. Una pantalla superpuesta nueva
+solo tiene que llamar a `useBackLayer(abierta, cerrar)`.
+
 ## Copia de seguridad automática (Google)
 
 Desde la versión 1.2 la app deja un espejo de la videoteca en `butaca-backup.json` y

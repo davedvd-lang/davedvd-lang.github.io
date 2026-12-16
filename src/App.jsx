@@ -13,6 +13,7 @@ import {
 import { shareCard } from "./share.js";
 import { TMDB_LOGO, JUSTWATCH_LOGO } from "./brand.js";
 import { isNative, saveBlob } from "./native.js";
+import { useBackLayer } from "./back.js";
 import { backupEnabled, mirrorStatus, onMirrorStatus, scheduleMirror, takeRestoredCount } from "./backup.js";
 
 /** Versión de la app (de android/app/build.gradle, ver build.mjs): Stats la enseña
@@ -112,11 +113,20 @@ const releaseTs = (it) => {
   return it.year ? Date.UTC(it.year, 0, 1) : 0;
 };
 
+/** Orden por estrellas: dir -1 = mejores primero, 1 = peores primero. */
+const byRating = (dir) => (a, b) =>
+  (b.rating ? 1 : 0) - (a.rating ? 1 : 0)
+  || dir * ((a.rating || 0) - (b.rating || 0))
+  || (b.watchedAt || b.addedAt || 0) - (a.watchedAt || a.addedAt || 0);
+
 const SORTS = {
   added: { label: "Reciente", icon: History, fn: (a, b) => (b.addedAt || 0) - (a.addedAt || 0) },
   release: { label: "Estreno", icon: CalendarDays, fn: (a, b) => releaseTs(b) - releaseTs(a) },
   duration: { label: "Duración", icon: Timer, fn: (a, b) => itemDuration(a) - itemDuration(b) },
   alpha: { label: "A–Z", icon: ArrowDownAZ, fn: (a, b) => a.title.localeCompare(b.title, "es") },
+  // por nota (solo donde hay puntuadas): las sin nota siempre al final; empate, la más reciente
+  best: { label: "Mejores", icon: Star, rated: true, fn: byRating(-1) },
+  worst: { label: "Peores", icon: ThumbsDown, rated: true, fn: byRating(1) },
 };
 
 /* ---------- diario de actividad (para racha y récords) ---------- */
@@ -278,6 +288,7 @@ function QuickStart({ apiKey, onDone, onSkip }) {
   const [more, setMore] = useState(false);
   const [picks, setPicks] = useState({}); // "movie:603" → { item, status }
   const [saving, setSaving] = useState(null); // { done, total } mientras se añade
+  useBackLayer(true, () => (saving ? false : onSkip())); // mientras guarda, no se va
 
   useEffect(() => {
     for (const type of ["movie", "series"]) {
@@ -626,14 +637,22 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
 function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResume }) {
   const [sort, setSort] = useState("added");
   const [genreF, setGenreF] = useState("all");
+  const [starF, setStarF] = useState("all"); // "all" | 1–5 | "none"
+  useEffect(() => setStarF("all"), [tab, type]); // el filtro de nota es de cada pestaña
   const items = lib.filter((i) => i.type === type);
   const byStatus = (s) => items.filter((i) => i.status === s);
   const genres = [...new Set(
     items.flatMap((i) => (i.genre || "").split("·").map((g) => g.trim()).filter(Boolean))
   )].sort((a, b) => a.localeCompare(b, "es"));
-  const shown = [...byStatus(tab)]
+  const inTab = byStatus(tab);
+  // estrellas: «Mejores/Peores» y la fila «Nota» solo donde hay algo puntuado
+  const starCount = (n) => inTab.filter((i) => (n === "none" ? !i.rating : i.rating === n)).length;
+  const hasRatings = inTab.some((i) => i.rating);
+  const sortKey = SORTS[sort].rated && !hasRatings ? "added" : sort;
+  const shown = [...inTab]
     .filter((i) => genreF === "all" || (i.genre || "").includes(genreF))
-    .sort(SORTS[sort].fn);
+    .filter((i) => starF === "all" || (starF === "none" ? !i.rating : i.rating === starF))
+    .sort(SORTS[sortKey].fn);
   const isSeries = type === "series";
 
   return (
@@ -662,12 +681,12 @@ function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResu
 
       <div className="-mx-5 mt-3 flex items-center gap-1.5 overflow-x-auto px-5 no-scrollbar">
         <span className="mr-0.5 shrink-0 text-[10px] font-bold uppercase tracking-wide text-fog/60">Ordenar</span>
-        {Object.entries(SORTS).map(([k, s]) => (
+        {Object.entries(SORTS).filter(([, s]) => !s.rated || hasRatings).map(([k, s]) => (
           <button
             key={k}
             onClick={() => setSort(k)}
             className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors ${
-              sort === k ? "bg-brass/15 text-brass ring-1 ring-brass/30" : "text-fog"
+              sortKey === k ? "bg-brass/15 text-brass ring-1 ring-brass/30" : "text-fog"
             }`}
           >
             <s.icon size={11} /> {s.label}
@@ -692,9 +711,30 @@ function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResu
         </div>
       )}
 
+      {hasRatings && (
+        <div className="-mx-5 mt-2 flex items-center gap-1.5 overflow-x-auto px-5 no-scrollbar">
+          <span className="mr-0.5 shrink-0 text-[10px] font-bold uppercase tracking-wide text-fog/60">Nota</span>
+          {["all", 5, 4, 3, 2, 1, "none"].filter((n) => n === "all" || starCount(n) > 0).map((n) => (
+            <button
+              key={n}
+              onClick={() => setStarF(n)}
+              aria-label={`Nota: ${n === "all" ? "todas" : n === "none" ? "sin nota" : `${n} ${n === 1 ? "estrella" : "estrellas"}`}`}
+              aria-pressed={starF === n}
+              className={`flex shrink-0 items-center gap-0.5 rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                starF === n ? "bg-brass/15 text-brass ring-1 ring-brass/30" : "text-fog"
+              }`}
+            >
+              {n === "all" ? "Todas" : n === "none" ? "Sin nota" : <><Star size={10} className="fill-current" />{n}</>}
+            </button>
+          ))}
+        </div>
+      )}
+
       {shown.length === 0 ? (
         <div className="mt-10 text-center text-sm text-fog">
-          Nada por aquí todavía. Añade títulos con el botón <span className="font-bold text-brass">+</span>
+          {inTab.length
+            ? "Ninguna con estos filtros."
+            : <>Nada por aquí todavía. Añade títulos con el botón <span className="font-bold text-brass">+</span></>}
         </div>
       ) : (
         <div className="mt-4 grid grid-cols-3 gap-3">
@@ -776,6 +816,8 @@ function DetailSheet({ item, preview = false, extras, update, onApplyUpdate, onN
   const prog = isSeries ? seriesProgress(item) : null;
   const left = lastSeenLabel(item);
   const [showTrailer, setShowTrailer] = useState(false);
+  useBackLayer(true, onClose);                                  // «atrás» cierra la ficha…
+  useBackLayer(showTrailer, () => setShowTrailer(false));       // …o antes el tráiler
   const trailerKey = extras?.trailer?.match(/[?&]v=([\w-]+)/)?.[1];
   // toque largo sobre un episodio = fecha de emisión (el corto marca visto).
   // La fecha se muestra ARRIBA, sobre el póster: abajo el dedo la tapa.
@@ -1127,6 +1169,7 @@ function AddSheet({ lib, tmdbKey, onClose, onAdd, onPreview }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState("all");
   const [online, setOnline] = useState(null); // null = sin búsqueda online activa
+  useBackLayer(true, onClose);
   const [searching, setSearching] = useState(false);
   const inputRef = useRef(null);
   useEffect(() => inputRef.current?.focus(), []);
@@ -1283,6 +1326,7 @@ const SWIPE = {
 
 function DiscoverDeck({ cards, left, reopenIn, canLoadMore, busy, canUndo, onUndo, onDecide, onInfo, onLoadMore, onClose }) {
   const [drag, setDrag] = useState(null);   // {dx, dy} mientras arrastras
+  useBackLayer(true, onClose);
   const [fly, setFly] = useState(null);     // dirección de salida animada
   const startRef = useRef(null);            // {x, y, moved} — moved distingue arrastre de toque
   const dragRef = useRef(null);             // último {dx, dy} real: los pointermove se renderizan
@@ -1770,6 +1814,8 @@ function loadLibrary() {
 export default function App() {
   const [lib, setLib] = useState(loadLibrary);
   const [tab, setTab] = useState("home");
+  // «atrás» desde Pelis/Series/Stats vuelve a «Hoy»; desde «Hoy», fuera de la app
+  useBackLayer(tab !== "home", () => setTab("home"));
   const [movieTab, setMovieTab] = useState("watching");
   const [seriesTab, setSeriesTab] = useState("watching");
   const [detailId, setDetailId] = useState(null);
