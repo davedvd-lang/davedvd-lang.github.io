@@ -55,7 +55,7 @@ function saveCache(key, cache, ttl) {
 /** Borra todo lo prescindible de localStorage. App lo llama si guardar la
     videoteca falla por falta de espacio, y reintenta. */
 export function freeCacheSpace() {
-  for (const k of [EXTRAS_CACHE, SEASON_DATES_CACHE, TVCHECK, POSTER_CACHE]) {
+  for (const k of [EXTRAS_CACHE, SEASON_DATES_CACHE, TVCHECK, POSTER_CACHE, NEWS_CACHE, AIRING_CACHE]) {
     try { localStorage.removeItem(k); } catch { /* nada */ }
   }
 }
@@ -339,4 +339,172 @@ export async function checkSeasonUpdates(items, apiKey, onFound) {
     const remoteTotal = entry.seasons.reduce((n, e) => n + e, 0);
     if (remoteTotal > localTotal) onFound(k, entry.seasons);
   }
+}
+
+/* ---------- Novedades: estrenos de series y pelis (y lo que sale de tus series) ----------
+   Idea del usuario: «ya no sé qué series hay o qué sale». Todo de TMDB, en España:
+   - Series: temporadas que se estrenan entre hace 7 días y dentro de 45 (la fecha de
+     cada temporada viene en la ficha de la serie, así que cuenta aunque ya vaya por el
+     capítulo 3), quitando realities, programas, noticias y culebrones.
+   - Pelis: estrenos en cines de España, llegadas a plataformas de suscripción en
+     España y próximos estrenos en cines, con su fecha española.
+   - Tus series: el último capítulo emitido y el siguiente de cada serie que sigues.
+   Caché de 6 h para lo general y por serie para lo tuyo (las terminadas, 30 días). */
+
+const NEWS_CACHE = "butaca:news:v1";
+const AIRING_CACHE = "butaca:airing:v1";
+const NOISE_TV = "10763,10764,10766,10767"; // noticias, realities, culebrones, programas
+
+const pad2 = (n) => String(n).padStart(2, "0");
+/** "2026-12-17" desplazado n días desde hoy (fecha local). */
+export function dayFromToday(n = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+const tmdbGet = (path, apiKey, params = {}) =>
+  getJSON(`https://api.themoviedb.org/3/${path}?${new URLSearchParams({ api_key: apiKey, language: "es-ES", ...params })}`);
+
+/** Como Promise.all, pero de n en n (para no ametrallar a TMDB). */
+async function inBatches(list, n, fn) {
+  const out = new Array(list.length);
+  let next = 0;
+  const worker = async () => {
+    for (let i = next++; i < list.length; i = next++) out[i] = await fn(list[i], i);
+  };
+  await Promise.all(Array.from({ length: Math.min(n, list.length) }, worker));
+  return out;
+}
+
+const providerES = (j) => j?.["watch/providers"]?.results?.ES?.flatrate?.[0]?.provider_name || "";
+const shortSynopsis = (item) => (item.synopsis?.length > 600 ? { ...item, synopsis: `${item.synopsis.slice(0, 600).trimEnd()}…` } : item);
+
+function uniqueById(results) {
+  const seen = new Set();
+  return results.filter((r) => r.poster_path && !seen.has(r.id) && seen.add(r.id));
+}
+
+async function newsSeries(apiKey) {
+  const from = dayFromToday(-7);
+  const to = dayFromToday(45);
+  const pages = await Promise.all([1, 2].map((page) =>
+    tmdbGet("discover/tv", apiKey, {
+      sort_by: "popularity.desc", "air_date.gte": from, "air_date.lte": to,
+      without_genres: NOISE_TV, include_adult: "false", page: String(page),
+    }).then((j) => j.results || []).catch(() => [])));
+  const candidates = uniqueById(pages.flat()).slice(0, 24);
+  const details = await inBatches(candidates, 4, (r) =>
+    tmdbGet(`tv/${r.id}`, apiKey, { append_to_response: "watch/providers" }).catch(() => null));
+  const events = [];
+  candidates.forEach((r, i) => {
+    const j = details[i];
+    if (!j) return;
+    for (const season of j.seasons || []) {
+      if (season.season_number < 1 || !season.air_date) continue;
+      if (season.air_date < from || season.air_date > to) continue;
+      events.push({
+        item: shortSynopsis(mapTmdbResult({ ...r, media_type: "tv" })),
+        date: season.air_date,
+        season: season.season_number,
+        kind: season.season_number === 1 ? "series" : "season",
+        provider: providerES(j),
+      });
+    }
+  });
+  return events.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** Fecha de estreno EN ESPAÑA de un tipo concreto (3 cines, 2 limitado, 4 digital). */
+function spanishDate(j, types) {
+  const es = j?.release_dates?.results?.find((r) => r.iso_3166_1 === "ES")?.release_dates || [];
+  const dates = es.filter((d) => types.includes(d.type)).map((d) => (d.release_date || "").slice(0, 10)).filter(Boolean).sort();
+  return dates[0] || "";
+}
+
+async function movieList(apiKey, params, types, take = 12) {
+  const j = await tmdbGet("discover/movie", apiKey, { sort_by: "popularity.desc", include_adult: "false", region: "ES", ...params })
+    .catch(() => ({ results: [] }));
+  const candidates = uniqueById(j.results || []).slice(0, take);
+  const details = await inBatches(candidates, 4, (r) =>
+    tmdbGet(`movie/${r.id}`, apiKey, { append_to_response: "release_dates,watch/providers" }).catch(() => null));
+  return candidates.map((r, i) => ({
+    item: shortSynopsis(mapTmdbResult({ ...r, media_type: "movie" })),
+    date: spanishDate(details[i], types) || r.release_date || "",
+    provider: providerES(details[i]),
+  }));
+}
+
+async function newsMovies(apiKey) {
+  const [cinema, streaming, soon] = await Promise.all([
+    movieList(apiKey, { with_release_type: "2|3", "release_date.gte": dayFromToday(-14), "release_date.lte": dayFromToday(3) }, [3, 2]),
+    movieList(apiKey, {
+      with_release_type: "4", "release_date.gte": dayFromToday(-30), "release_date.lte": dayFromToday(1),
+      watch_region: "ES", with_watch_monetization_types: "flatrate",
+    }, [4]),
+    movieList(apiKey, { with_release_type: "2|3", "release_date.gte": dayFromToday(4), "release_date.lte": dayFromToday(60) }, [3, 2]),
+  ]);
+  const newest = (a, b) => b.date.localeCompare(a.date);
+  return {
+    cinema: cinema.sort(newest),
+    streaming: streaming.filter((m) => m.provider).sort(newest),
+    soon: soon.filter((m) => m.date >= dayFromToday(0)).sort((a, b) => a.date.localeCompare(b.date)),
+  };
+}
+
+/** Estrenos generales (series y pelis). Caché de 6 h; `force` la salta. */
+export async function fetchNews(apiKey, { force = false } = {}) {
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem(NEWS_CACHE)); } catch { /* nada */ }
+  if (!force && cached && Date.now() - cached.ts < 6 * 36e5 && cached.day === dayFromToday(0)) return cached.data;
+  const [series, movies] = await Promise.all([newsSeries(apiKey), newsMovies(apiKey)]);
+  const data = { series, movies };
+  const empty = !series.length && !movies.cinema.length && !movies.streaming.length && !movies.soon.length;
+  if (empty) { if (cached) return cached.data; throw new Error("sin datos"); } // sin red: lo último que hubo
+  try { localStorage.setItem(NEWS_CACHE, JSON.stringify({ ts: Date.now(), day: dayFromToday(0), data })); }
+  catch { try { localStorage.removeItem(NEWS_CACHE); } catch { /* nada */ } }
+  return data;
+}
+
+/** Lo que sale de TUS series: el último capítulo emitido y el siguiente, entre hace 7
+    días y dentro de 30. De las que ya viste enteras solo interesa si vuelven (E1 de
+    una temporada nueva); de las que sigues, cada capítulo. */
+export async function fetchMyEpisodes(lib, apiKey) {
+  let cache;
+  try { cache = JSON.parse(localStorage.getItem(AIRING_CACHE)) || {}; } catch { cache = {}; }
+  const now = Date.now();
+  const mine = lib.filter((i) => i.type === "series" && i.tmdbId && !["dropped", "skipped"].includes(i.status));
+  const pick = (e) => (e && e.air_date ? { s: e.season_number, e: e.episode_number, air: e.air_date, name: e.name || "" } : null);
+  await inBatches(mine, 4, async (it) => {
+    const k = `${it.tmdbId}`;
+    const entry = cache[k];
+    if (entry && now - entry.ts < (entry.ended ? 30 * 864e5 : 20 * 36e5)) return;
+    try {
+      const j = await tmdbGet(`tv/${it.tmdbId}`, apiKey);
+      cache[k] = {
+        ts: now,
+        ended: ["Ended", "Canceled"].includes(j.status),
+        last: pick(j.last_episode_to_air),
+        next: pick(j.next_episode_to_air),
+      };
+    } catch { /* sin red: se reintenta la próxima vez */ }
+  });
+  saveCache(AIRING_CACHE, cache, 30 * 864e5);
+  const from = dayFromToday(-7);
+  const to = dayFromToday(30);
+  const events = [];
+  for (const it of mine) {
+    const entry = cache[`${it.tmdbId}`];
+    if (!entry) continue;
+    for (const ep of [entry.last, entry.next]) {
+      if (!ep || ep.air < from || ep.air > to) continue;
+      const premiere = ep.e === 1;
+      if (it.status === "watched" && !premiere) continue; // ya vista: solo si vuelve
+      events.push({
+        item: it, date: ep.air, season: ep.s, episode: ep.e, name: ep.name,
+        kind: premiere ? (ep.s === 1 ? "series" : "season") : "episode",
+      });
+    }
+  }
+  return events.sort((a, b) => a.date.localeCompare(b.date));
 }

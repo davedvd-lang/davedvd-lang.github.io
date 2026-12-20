@@ -7,7 +7,7 @@ no necesitan red ni claves.
 
 ```bash
 npm run build
-node tests/smoke27.mjs  # el más reciente; cada smokeN cubre una tanda de features
+node tests/smoke28.mjs  # el más reciente; cada smokeN cubre una tanda de features
 ```
 
 Requieren `playwright-core` (`npm i -D playwright-core`) y un Chromium local:
@@ -43,3 +43,11 @@ ajusta `executablePath` al principio de cada script si tu Chromium no está en
 | smoke25.mjs | primeros pasos «¿Qué has visto ya?» (rejilla, toques, añadir de golpe sin inflar la racha, saltar, sin red, sin clave) y versión en Stats |
 | smoke26.mjs | botón «atrás» (capas apiladas, tráiler, vista previa → ficha, pestañas, Descubrir, sin «atrás» fantasma) y Mejores/Peores + filtro por estrellas |
 | smoke27.mjs | opiniones en español en la ficha (filtro de idioma, markdown limpio, «Leer más», FilmAffinity, caché antigua renovada) |
+| smoke28.mjs | Novedades: de tus series (capítulos y «vuelve»), estrenos de la semana y próximamente, cines/plataformas/próximos en España, caché, sin red, sin clave |
+
+**Fallo intermitente conocido (smoke11, «sigue cerrada tras recargar»):** de vez en
+cuando (≈1 de cada 10) el Chromium de pruebas pierde escrituras de localStorage al
+recargar una página `file://`: tras `page.reload()` vuelve la cuota y la videoteca
+del principio. Pasa igual en versiones anteriores al botón «atrás» (comprobado con la
+1.4 el 2026-12-20), así que es del entorno de pruebas, no de la app. Si falla solo
+eso, repítelo.

@@ -1,0 +1,182 @@
+// Novedades: qué se estrena.
+//
+// Idea del usuario («ya no sé qué series hay o qué series salen»): una sección con
+// lo nuevo, como la de su antiguo centro multimedia. Series: lo que sale de TUS
+// series, estrenos de la semana (series y temporadas nuevas) y próximamente. Pelis:
+// cines en España, nuevas en plataformas y próximos estrenos. Hoy = jue 17 dic 2026.
+import { chromium } from "playwright-core";
+
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64"
+);
+const FILE_URL = "file://" + process.cwd() + "/dist/index.html";
+const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
+let fallos = 0;
+const ok = (label, cond) => { if (!cond) fallos++; console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`); };
+
+const tvResult = (id, name, poster = `/t${id}.jpg`) => ({ id, name, first_air_date: "2026-01-01", overview: `Sinopsis de ${name}.`, vote_average: 8, poster_path: poster });
+const DISCOVER_TV = [tvResult(1001, "Materia oscura"), tvResult(1002, "The Bear"), tvResult(1003, "Lejana"), tvResult(1004, "Vieja"), tvResult(1005, "Sin Carátula", null)];
+const flat = (name) => ({ "watch/providers": { results: { ES: { flatrate: [{ provider_name: name }] } } } });
+const TV = {
+  1001: { status: "Returning Series", seasons: [{ season_number: 1, air_date: "2026-12-19" }], ...flat("Apple TV+") },
+  1002: { status: "Returning Series", seasons: [{ season_number: 0, air_date: "2020-01-01" }, { season_number: 1, air_date: "2022-06-23" }, { season_number: 4, air_date: "2026-12-15" }],
+    last_episode_to_air: { season_number: 4, episode_number: 1, air_date: "2026-12-15" }, ...flat("Disney Plus") },
+  1003: { status: "In Production", seasons: [{ season_number: 1, air_date: "2027-01-20" }] },
+  1004: { status: "Ended", seasons: [{ season_number: 1, air_date: "2019-01-01" }, { season_number: 2, air_date: "2021-03-01" }] },
+  95396: { status: "Returning Series", last_episode_to_air: { season_number: 2, episode_number: 3, air_date: "2026-12-11" },
+    next_episode_to_air: { season_number: 2, episode_number: 4, air_date: "2026-12-18" } },
+  67070: { status: "Returning Series", last_episode_to_air: { season_number: 2, episode_number: 6, air_date: "2019-04-08" },
+    next_episode_to_air: { season_number: 3, episode_number: 1, air_date: "2027-01-05" } },
+  70523: { status: "Ended", last_episode_to_air: { season_number: 3, episode_number: 8, air_date: "2020-06-27" }, next_episode_to_air: null },
+};
+const movie = (id, title, release = "2026-12-01") => ({ id, title, release_date: release, overview: `Sinopsis de ${title}.`, vote_average: 7, poster_path: `/m${id}.jpg` });
+const esDate = (type, date) => ({ release_dates: { results: [{ iso_3166_1: "ES", release_dates: [{ type, release_date: `${date}T00:00:00.000Z` }] }] } });
+const MOVIE = {
+  2001: esDate(3, "2026-12-12"),
+  2002: esDate(3, "2027-01-09"),
+  2003: { ...esDate(4, "2026-12-12"), ...flat("Netflix") },
+  2004: esDate(4, "2026-12-14"),
+};
+let discoverCalls = 0;
+let tvDetailCalls = {};
+let tvParams = null;
+
+async function newCtx({ key = true, offline = false } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  if (key) await ctx.addInitScript(() => { if (!localStorage.getItem("butaca:tmdb-key")) localStorage.setItem("butaca:tmdb-key", "k"); });
+  await ctx.route(/api\.themoviedb\.org\/3\/discover\/tv/, (r) => {
+    if (offline) return r.abort();
+    discoverCalls++;
+    const u = new URL(r.request().url());
+    tvParams = u.searchParams;
+    r.fulfill({ json: { results: u.searchParams.get("page") === "1" ? DISCOVER_TV : [] } });
+  });
+  await ctx.route(/api\.themoviedb\.org\/3\/discover\/movie/, (r) => {
+    if (offline) return r.abort();
+    discoverCalls++;
+    const p = new URL(r.request().url()).searchParams;
+    const type = p.get("with_release_type");
+    const gte = p.get("release_date.gte");
+    const results = type === "4" ? [movie(2003, "Peli Netflix"), movie(2004, "Sin Plataforma")]
+      : gte === "2026-12-03" ? [movie(2001, "Estreno Cines")]
+      : gte === "2026-12-21" ? [movie(2002, "Peli Futura", "2026-12-25")] : [];
+    r.fulfill({ json: { results } });
+  });
+  await ctx.route(/api\.themoviedb\.org\/3\/tv\/\d+(\?|$)/, (r) => {
+    if (offline) return r.abort();
+    const id = Number(new URL(r.request().url()).pathname.split("/").pop());
+    tvDetailCalls[id] = (tvDetailCalls[id] || 0) + 1;
+    r.fulfill({ json: { genres: [{ name: "Drama" }], ...(TV[id] || { seasons: [] }) } });
+  });
+  await ctx.route(/api\.themoviedb\.org\/3\/movie\/\d+(\?|$)/, (r) => {
+    if (offline) return r.abort();
+    const id = Number(new URL(r.request().url()).pathname.split("/").pop());
+    r.fulfill({ json: { runtime: 110, genres: [{ name: "Drama" }], ...(MOVIE[id] || {}) } });
+  });
+  await ctx.route(/api\.themoviedb\.org\/3\/(trending|search)/, (r) => r.fulfill({ json: { results: [] } }));
+  await ctx.route("**/image.tmdb.org/**", (r) => r.fulfill({ contentType: "image/png", body: PNG }));
+  await ctx.route(/(tvmaze|itunes\.apple)/, (r) => r.abort());
+  return ctx;
+}
+
+const poster = { from: "#3b4863", to: "#0b0e16", emoji: "📺" };
+const serie = (id, title, tmdbId, status) => ({ id, type: "series", title, year: 2020, tmdbId, status, genre: "Drama", seasons: [{ eps: 8, watched: status === "watched" ? 8 : 3 }], addedAt: Date.now() - id, poster });
+const LIB = [
+  serie(1, "Severance", 95396, "watching"),
+  serie(2, "Fleabag", 67070, "watched"),
+  serie(3, "Dark", 70523, "watched"),
+  serie(4, "The Bear", 1002, "watched"),
+];
+
+// ─── 1. Series ───
+const ctx = await newCtx();
+const page = await ctx.newPage();
+const errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+await page.clock.setFixedTime(new Date("2026-12-17T12:00:00"));
+await page.goto(FILE_URL);
+await page.evaluate((lib) => { localStorage.setItem("butaca:lib:v1", JSON.stringify(lib)); localStorage.setItem("butaca:welcome:v1", "1"); }, LIB);
+await page.reload();
+await page.waitForTimeout(700);
+ok("1. en Hoy, el botón «🗓️ Novedades»", (await page.getByText("🗓️ Novedades").count()) === 1);
+await page.getByText("🗓️ Novedades").click();
+await page.waitForTimeout(1200);
+const dlg = page.getByRole("dialog", { name: "Novedades" });
+ok("   se abre la pantalla de Novedades", (await dlg.count()) === 1);
+ok("   pide series con capítulos en [hace 7 días, +45] y sin realities/programas", tvParams?.get("air_date.gte") === "2026-12-10" && tvParams?.get("air_date.lte") === "2027-01-31" && /10767/.test(tvParams?.get("without_genres") || ""));
+
+const tuyas = dlg.getByRole("region", { name: "De tus series" });
+const t = (await tuyas.textContent()) || "";
+ok("   De tus series: Severance T2·E4 sale «Mañana»", /SeveranceT2·E4Mañana/.test(t.replace(/\s/g, "")));
+ok("   …y T2·E3 salió el «vie 11»", /SeveranceT2·E3vie11/.test(t.replace(/\s/g, "")));
+ok("   Fleabag (ya vista) vuelve: «Vuelve · T3» el 5 ene", /FleabagVuelve·T35ene/.test(t.replace(/\s/g, "")));
+ok("   The Bear (vista) también vuelve: «Vuelve · T4»", t.replace(/\s/g, "").includes("TheBearVuelve·T4"));
+ok("   Dark (terminada) no sale", !t.includes("Dark"));
+
+const semana = dlg.getByRole("region", { name: "Estrenos de esta semana" });
+const s = ((await semana.textContent()) || "").replace(/\s/g, "");
+ok("   Esta semana: «Materia oscura · Serie nueva · sáb 19 · Apple TV+»", s.includes("MateriaoscuraSerienuevasáb19·AppleTV+"));
+ok("   The Bear: «Temporada 4 · mar 15 · Disney Plus» y marcada como tuya", s.includes("TheBearTemporada4mar15·DisneyPlus") && /TheBear.*Vista/.test(s));
+const pronto = ((await dlg.getByRole("region", { name: "Próximamente", exact: true }).textContent()) || "").replace(/\s/g, "");
+ok("   Próximamente: Lejana, el 20 ene", pronto.includes("LejanaSerienueva20ene"));
+const todo = (await dlg.textContent()) || "";
+ok("   sin la vieja ni la que no tiene carátula", !todo.includes("Vieja") && !todo.includes("Sin Carátula"));
+await page.screenshot({ path: "shot28-series.png" });
+
+// tocar una abre su ficha; «atrás» vuelve a Novedades
+await semana.getByRole("button", { name: /Materia oscura/ }).click();
+await page.waitForTimeout(700);
+ok("2. tocar «Materia oscura» abre su ficha", (await page.getByRole("button", { name: "Cerrar ficha" }).count()) === 1);
+await page.evaluate(() => history.back());
+await page.waitForTimeout(450);
+ok("   «atrás» cierra la ficha y sigues en Novedades", (await page.getByRole("button", { name: "Cerrar ficha" }).count()) === 0 && (await dlg.count()) === 1);
+
+// ─── 3. Pelis ───
+await dlg.getByRole("tab", { name: "Pelis" }).click();
+await page.waitForTimeout(300);
+const cines = ((await dlg.getByRole("region", { name: "En cines", exact: true }).textContent()) || "").replace(/\s/g, "");
+ok("3. En cines: «Estreno Cines», con su fecha en España (sáb 12)", cines.includes("EstrenoCinesCinessáb12"));
+const plat = ((await dlg.getByRole("region", { name: "Nuevas en plataformas" }).textContent()) || "").replace(/\s/g, "");
+ok("   Nuevas en plataformas: «Peli Netflix · Netflix»", plat.includes("PeliNetflixStreamingsáb12·Netflix"));
+ok("   sin la que no está en ninguna plataforma", !plat.includes("SinPlataforma"));
+const prox = ((await dlg.getByRole("region", { name: "Próximamente en cines" }).textContent()) || "").replace(/\s/g, "");
+ok("   Próximamente en cines: la fecha de España (9 ene), no la de EE. UU. (25 dic)", prox.includes("PeliFuturaCines9ene"));
+await page.screenshot({ path: "shot28-pelis.png" });
+
+// ─── 4. caché: volver a abrir no vuelve a pedir nada ───
+const antes = discoverCalls;
+const severanceAntes = tvDetailCalls[95396];
+await page.evaluate(() => history.back());
+await page.waitForTimeout(450);
+ok("4. «atrás» cierra Novedades", (await dlg.count()) === 0);
+await page.getByText("🗓️ Novedades").click();
+await page.waitForTimeout(800);
+ok("   al volver a abrirla, sale de la caché (sin pedir de nuevo)", discoverCalls === antes && tvDetailCalls[95396] === severanceAntes);
+ok("   sin errores de JS", errors.length === 0);
+if (errors.length) console.log(errors);
+await ctx.close();
+
+// ─── 5. sin conexión y sin clave ───
+{
+  const c = await newCtx({ offline: true });
+  const p = await c.newPage();
+  await p.goto(FILE_URL + "?demo");
+  await p.waitForTimeout(600);
+  await p.getByText("🗓️ Novedades").click();
+  await p.waitForTimeout(800);
+  ok("5. sin conexión: lo dice", (await p.getByText(/no hay conexión con TMDB/).count()) === 1);
+  await c.close();
+}
+{
+  const c = await newCtx({ key: false });
+  const p = await c.newPage();
+  await p.goto(FILE_URL + "?demo");
+  await p.waitForTimeout(600);
+  ok("   sin TMDB (web sin clave): no aparece el botón", (await p.getByText("🗓️ Novedades").count()) === 0);
+  await c.close();
+}
+
+await browser.close();
+console.log(fallos ? `\n${fallos} fallo(s)` : "\ntodo en verde");
+process.exit(fallos ? 1 : 0);

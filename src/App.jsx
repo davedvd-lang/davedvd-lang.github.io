@@ -8,7 +8,7 @@ import {
 import { seedLibrary, catalog } from "./data.js";
 import {
   checkSeasonUpdates, enrichPosters, freeCacheSpace, fetchClassics, fetchExtras, fetchSeasonDates, fetchTrending, hasBuiltInKey, hasOwnTmdbKey, hydrateTmdbItem, loadPosterCache,
-  loadTmdbKey, posterKey, saveTmdbKey, searchTmdb, fetchStarterPicks,
+  loadTmdbKey, posterKey, saveTmdbKey, searchTmdb, fetchStarterPicks, fetchNews, fetchMyEpisodes, dayFromToday,
 } from "./enrich.js";
 import { shareCard } from "./share.js";
 import { TMDB_LOGO, JUSTWATCH_LOGO } from "./brand.js";
@@ -492,7 +492,7 @@ function TonightRow({ item, onStart, onOpen }) {
   );
 }
 
-function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, onPaused, onSurprise, onDiscover, onQuickStart }) {
+function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, onPaused, onSurprise, onDiscover, onQuickStart, onNews }) {
   const watching = lib.filter((i) => i.status === "watching");
   const watchlist = lib.filter((i) => i.status === "watchlist");
   const watched = lib.filter((i) => i.status === "watched");
@@ -590,6 +590,19 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
           </span>
           <ChevronRight size={18} className="shrink-0 text-brass" />
         </button>
+        {onNews && (
+          <button
+            onClick={onNews}
+            aria-label="Abrir Novedades"
+            className="mt-2.5 flex w-full items-center justify-between rounded-3xl bg-gradient-to-r from-mint/15 to-mint/5 p-4 ring-1 ring-mint/25 transition-transform active:scale-[.98]"
+          >
+            <span className="text-left">
+              <span className="block text-base font-extrabold tracking-tight text-snow">🗓️ Novedades</span>
+              <span className="mt-0.5 block text-xs text-fog">estrenos de series y pelis · lo nuevo de tus series</span>
+            </span>
+            <ChevronRight size={18} className="shrink-0 text-mint" />
+          </button>
+        )}
       </section>
 
       <section className="px-5">
@@ -1372,6 +1385,179 @@ const SWIPE = {
   down: { status: null, label: "OTRO DÍA", emoji: "💤", color: "#60a5fa" },
 };
 
+/* ---------- Novedades: qué se estrena (idea del usuario: «ya no sé qué series salen») ----------
+   Dos pestañas, como en los centros multimedia de toda la vida: Series (lo de tus
+   series, estrenos de esta semana y próximamente) y Pelis (cines, plataformas y
+   próximos estrenos). Tocar cualquiera abre su ficha. Datos: fetchNews/fetchMyEpisodes. */
+
+const WEEKDAY = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+
+/** «Hoy», «Mañana», «Ayer», «jue 18» (esta semana) o «18 ene». */
+function whenLabel(ymd) {
+  if (!ymd) return "";
+  const [y, m, d] = ymd.split("-").map(Number);
+  const date = new Date(y, m - 1, d);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const diff = Math.round((date - today) / 864e5);
+  if (diff === 0) return "Hoy";
+  if (diff === 1) return "Mañana";
+  if (diff === -1) return "Ayer";
+  if (Math.abs(diff) <= 6) return `${WEEKDAY[date.getDay()]} ${d}`;
+  return date.toLocaleDateString("es-ES", { day: "numeric", month: "short" }).replace(".", "");
+}
+
+const NEWS_BADGE = {
+  series: { text: () => "Serie nueva", cls: "bg-mint/15 text-mint ring-mint/30" },
+  season: { text: (e) => `Temporada ${e.season}`, cls: "bg-brass/15 text-brass2 ring-brass/30" },
+  episode: { text: (e) => `T${e.season}·E${e.episode}`, cls: "bg-white/5 text-snow ring-line" },
+};
+
+function NewsRow({ ev, badge, badgeCls, owned, onOpen }) {
+  const when = whenLabel(ev.date);
+  return (
+    <button
+      onClick={() => onOpen(ev.item)}
+      className="flex w-full items-center gap-3 rounded-2xl bg-panel p-2.5 text-left ring-1 ring-line transition-transform active:scale-[.98]"
+    >
+      <Poster item={ev.item} className="h-16 w-11 shrink-0 rounded-xl" emojiClass="text-xl" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-bold text-snow">{ev.item.title}</span>
+        <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-fog">
+          {badge && <span className={`rounded-full px-2 py-0.5 font-bold ring-1 ${badgeCls}`}>{badge}</span>}
+          {when && <span className={when === "Hoy" ? "font-bold text-mint" : ""}>{when}</span>}
+          {ev.provider && <span>· {ev.provider}</span>}
+        </span>
+      </span>
+      {owned && (
+        <span className="shrink-0 rounded-full bg-white/5 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-fog ring-1 ring-line">
+          {STATUS[owned.status]?.single || "en tu lista"}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function NewsSection({ title, hint, children, count }) {
+  if (count === 0) return null;
+  return (
+    <section className="mt-5" aria-label={title}>
+      <div className="mb-2 flex items-baseline justify-between">
+        <h3 className="text-base font-bold text-snow">{title}</h3>
+        {hint && <span className="text-[11px] text-fog/60">{hint}</span>}
+      </div>
+      <div className="space-y-2">{children}</div>
+    </section>
+  );
+}
+
+function NewsView({ lib, tmdbKey, onOpen, onClose }) {
+  useBackLayer(true, onClose);
+  const [tab, setTab] = useState("series");
+  const [news, setNews] = useState(null);     // null = cargando
+  const [failed, setFailed] = useState(false);
+  const [mine, setMine] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    fetchNews(tmdbKey).then((d) => alive && setNews(d)).catch(() => alive && setFailed(true));
+    fetchMyEpisodes(lib, tmdbKey).then((e) => alive && setMine(e)).catch(() => alive && setMine([]));
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tmdbKey]);
+
+  const ownedOf = (item) => lib.find((i) => sameItem(i, item));
+  const week = dayFromToday(7);
+  const seriesWeek = news?.series.filter((e) => e.date <= week) || [];
+  const seriesSoon = news?.series.filter((e) => e.date > week) || [];
+  const row = (ev, i, badge, owned = ownedOf(ev.item)) => (
+    <NewsRow
+      key={`${ev.item.tmdbId || ev.item.id}-${ev.date}-${i}`}
+      ev={ev}
+      badge={badge?.text}
+      badgeCls={badge?.cls}
+      owned={owned}
+      onOpen={onOpen}
+    />
+  );
+  const seriesRow = (ev, i) => {
+    const b = NEWS_BADGE[ev.kind];
+    const yours = mine?.includes(ev); // en «De tus series» ya se sabe que es tuya
+    const text = ev.kind === "season" && yours ? `Vuelve · T${ev.season}` : b.text(ev);
+    return row(ev, i, { text, cls: b.cls }, yours ? null : ownedOf(ev.item));
+  };
+  const loading = (
+    <div className="mt-5 space-y-2" aria-label="Cargando">
+      {Array.from({ length: 4 }, (_, i) => <div key={i} className="h-[84px] animate-pulse rounded-2xl bg-panel" />)}
+    </div>
+  );
+
+  return (
+    <div className="fixed inset-0 z-40 flex flex-col bg-ink" role="dialog" aria-modal="true" aria-label="Novedades">
+      <div className="px-5 pb-2 pt-[max(env(safe-area-inset-top),24px)]">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-xl font-extrabold tracking-tight text-snow">🗓️ Novedades</h2>
+          <button onClick={onClose} className="flex h-9 w-9 items-center justify-center rounded-full bg-white/5 text-snow transition-transform active:scale-90" aria-label="Cerrar Novedades">
+            <X size={18} />
+          </button>
+        </div>
+        <p className="mt-1 text-xs text-fog">Lo que se estrena en España · toca uno para ver su ficha</p>
+        <div className="mt-3 flex gap-2" role="tablist">
+          {[["series", "Series"], ["movies", "Pelis"]].map(([t, label]) => (
+            <button
+              key={t}
+              role="tab"
+              aria-selected={tab === t}
+              onClick={() => setTab(t)}
+              className={`rounded-full px-4 py-1.5 text-xs font-bold transition-colors ${tab === t ? "bg-brass text-ink" : "bg-white/5 text-fog ring-1 ring-line"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-[max(env(safe-area-inset-bottom),20px)]">
+        {tab === "series" && (
+          <NewsSection title="De tus series" hint="última semana y próximas" count={mine?.length ?? 1}>
+            {mine ? mine.map(seriesRow) : <div className="h-[84px] animate-pulse rounded-2xl bg-panel" />}
+          </NewsSection>
+        )}
+
+        {failed ? (
+          <p className="mt-10 text-center text-sm leading-relaxed text-fog">
+            Ahora mismo no hay conexión con TMDB. Vuelve a intentarlo en un rato.
+          </p>
+        ) : !news ? loading : tab === "series" ? (
+          <>
+            <NewsSection title="Estrenos de esta semana" hint="series y temporadas nuevas" count={seriesWeek.length}>
+              {seriesWeek.map(seriesRow)}
+            </NewsSection>
+            <NewsSection title="Próximamente" hint="próximas semanas" count={seriesSoon.length}>
+              {seriesSoon.map(seriesRow)}
+            </NewsSection>
+            {!seriesWeek.length && !seriesSoon.length && (
+              <p className="mt-8 text-center text-sm text-fog">Esta semana no hay estrenos de series a la vista.</p>
+            )}
+          </>
+        ) : (
+          <>
+            <NewsSection title="En cines" hint="estrenos en España" count={news.movies.cinema.length}>
+              {news.movies.cinema.map((ev, i) => row(ev, i, { text: "Cines", cls: "bg-brass/15 text-brass2 ring-brass/30" }))}
+            </NewsSection>
+            <NewsSection title="Nuevas en plataformas" hint="suscripción en España" count={news.movies.streaming.length}>
+              {news.movies.streaming.map((ev, i) => row(ev, i, { text: "Streaming", cls: "bg-mint/15 text-mint ring-mint/30" }))}
+            </NewsSection>
+            <NewsSection title="Próximamente en cines" count={news.movies.soon.length}>
+              {news.movies.soon.map((ev, i) => row(ev, i, { text: "Cines", cls: "bg-white/5 text-snow ring-line" }))}
+            </NewsSection>
+          </>
+        )}
+        <p className="mt-6 text-center text-[10px] text-fog/50">Fechas y plataformas: TMDB y JustWatch · pueden variar</p>
+      </div>
+    </div>
+  );
+}
+
 function DiscoverDeck({ cards, left, reopenIn, canLoadMore, busy, canUndo, onUndo, onDecide, onInfo, onLoadMore, onClose }) {
   const [drag, setDrag] = useState(null);   // {dx, dy} mientras arrastras
   useBackLayer(true, onClose);
@@ -1881,6 +2067,7 @@ export default function App() {
     try { return !localStorage.getItem(WELCOME_KEY); } catch { return false; }
   });
   const [quickStart, setQuickStart] = useState(false); // primeros pasos: «¿Qué has visto ya?»
+  const [newsOpen, setNewsOpen] = useState(false);     // Novedades: estrenos de series y pelis
   const [deckQuota, setDeckQuota] = useState(loadDeckQuota); // {start, count} de la tanda (cierre 12 h)
   const deckLoading = useRef(false);
   const [deckBusy, setDeckBusy] = useState(false);  // el ref no repinta: esto sí da señal visible
@@ -2452,7 +2639,8 @@ export default function App() {
             onOpen={setDetailId} onAdd={() => setAddOpen(true)}
             onPaused={() => { setSeriesTab("paused"); setTab("series"); }}
             onSurprise={surprise} onDiscover={openDiscover}
-            onQuickStart={tmdbKey ? () => setQuickStart(true) : null} />
+            onQuickStart={tmdbKey ? () => setQuickStart(true) : null}
+            onNews={tmdbKey ? () => setNewsOpen(true) : null} />
         )}
         {tab === "movie" && (
           <LibraryView lib={lib} type="movie" tab={movieTab} onTab={setMovieTab} updates={updates}
@@ -2479,6 +2667,9 @@ export default function App() {
           busy={deckBusy} canUndo={!!lastDeck} onUndo={undoDeckDecision}
           reopenIn={Math.max(1, Math.ceil((deckQuota.start + DECK_WINDOW_MS - Date.now()) / 36e5))}
           onDecide={deckDecide} onInfo={openFromSearch} onLoadMore={() => deckMore()} onClose={() => setDeck(null)} />
+      )}
+      {newsOpen && (
+        <NewsView lib={lib} tmdbKey={tmdbKey} onOpen={openFromSearch} onClose={() => setNewsOpen(false)} />
       )}
       {detail && (
         <DetailSheet
