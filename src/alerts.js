@@ -33,17 +33,24 @@ function setEnabled(on) {
   try { localStorage.setItem(ALERTS_KEY, on ? "1" : "0"); } catch { /* nada */ }
 }
 
+/* OJO: devuelve { ln }, nunca el plugin suelto. Los plugins de Capacitor son un proxy
+   que responde a cualquier nombre, también a `then`: devuelto desde una función async,
+   JavaScript lo toma por una promesa y la espera no acaba nunca. (Pasó en la 1.8: el
+   interruptor no hacía nada en el móvil. smoke30 lo prueba con el puente real.) */
 async function plugin() {
-  if (typeof window !== "undefined" && window.__BUTACA_NOTIFY_TEST__) return window.__BUTACA_NOTIFY_TEST__;
-  if (!isNative()) return null;
-  try { return (await import("@capacitor/local-notifications")).LocalNotifications; } catch { return null; }
+  if (typeof window !== "undefined" && window.__BUTACA_NOTIFY_TEST__) return { ln: window.__BUTACA_NOTIFY_TEST__ };
+  if (!isNative()) return { ln: null };
+  try {
+    const { LocalNotifications } = await import("@capacitor/local-notifications");
+    return { ln: LocalNotifications };
+  } catch { return { ln: null }; }
 }
 
 /** Id estable por capítulo (entero positivo de 31 bits): reprogramar no duplica. */
 function alertId(tmdbId, s, e) {
   let h = 7;
   for (const c of `${tmdbId}:${s}:${e}`) h = (h * 31 + c.charCodeAt(0)) | 0;
-  return Math.abs(h) || 1;
+  return (h & 0x7fffffff) || 1;
 }
 
 const atOf = (ymd) => {
@@ -78,7 +85,7 @@ async function clearOurs(p) {
 
 /** Pide permiso (si hace falta) y los activa. Devuelve true si quedan activados. */
 export async function enableAlerts() {
-  const p = await plugin();
+  const { ln: p } = await plugin();
   if (!p) return false;
   let perm = await p.checkPermissions().catch(() => ({ display: "denied" }));
   if (perm.display !== "granted") perm = await p.requestPermissions().catch(() => ({ display: "denied" }));
@@ -89,17 +96,18 @@ export async function enableAlerts() {
 
 export async function disableAlerts() {
   setEnabled(false);
-  await clearOurs(await plugin());
+  const { ln: p } = await plugin();
+  await clearOurs(p);
 }
 
-/** Reprograma los avisos de tus series. Devuelve cuántos quedaron programados. */
+/** Reprograma los avisos de tus series. Devuelve cuántos quedaron programados, o -1 si
+    Android ya no da permiso (los quitaste en sus Ajustes): la app apaga el interruptor. */
 export async function syncAlerts(lib, apiKey) {
   if (!alertsEnabled() || !apiKey) return 0;
-  const p = await plugin();
+  const { ln: p } = await plugin();
   if (!p) return 0;
-  // si los quitaste desde los Ajustes de Android, no insistimos
   const perm = await p.checkPermissions().catch(() => ({ display: "denied" }));
-  if (perm.display !== "granted") return 0;
+  if (perm.display !== "granted") return -1;
   const events = await fetchMyEpisodes(lib, apiKey).catch(() => []);
   const now = new Date();
   const seen = new Set();
@@ -115,7 +123,8 @@ export async function syncAlerts(lib, apiKey) {
     });
   } catch { /* Android < 8 o ya existe */ }
   await clearOurs(p);
-  if (!due.length) return 0;
+  // ¿apagados mientras se consultaban las fechas? entonces no se programa nada
+  if (!due.length || !alertsEnabled()) return 0;
   try {
     await p.schedule({
       notifications: due.map(({ ev, at, id }) => ({
@@ -132,8 +141,8 @@ export async function syncAlerts(lib, apiKey) {
 
 /** Al tocar un aviso, `fn(tmdbId)` (la app abre la ficha de esa serie). */
 export async function onAlertTap(fn) {
-  const p = await plugin();
-  if (!p?.addListener) return () => {};
+  const { ln: p } = await plugin();
+  if (!p) return () => {};
   try {
     const handle = await p.addListener("localNotificationActionPerformed", (a) => {
       const id = a?.notification?.extra?.tmdbId;

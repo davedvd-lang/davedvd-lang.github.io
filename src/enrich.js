@@ -385,17 +385,19 @@ function uniqueById(results) {
   return results.filter((r) => r.poster_path && !seen.has(r.id) && seen.add(r.id));
 }
 
-async function newsSeries(apiKey) {
+/* `trouble.n` cuenta lo que no respondió: si TMDB falla a medias se enseña lo que haya,
+   pero no se guarda (ver fetchNews). */
+async function newsSeries(apiKey, trouble) {
   const from = dayFromToday(-7);
   const to = dayFromToday(45);
   const pages = await Promise.all([1, 2].map((page) =>
     tmdbGet("discover/tv", apiKey, {
       sort_by: "popularity.desc", "air_date.gte": from, "air_date.lte": to,
       without_genres: NOISE_TV, include_adult: "false", page: String(page),
-    }).then((j) => j.results || []).catch(() => [])));
+    }).then((j) => j.results || []).catch(() => { trouble.n++; return []; })));
   const candidates = uniqueById(pages.flat()).slice(0, 24);
   const details = await inBatches(candidates, 4, (r) =>
-    tmdbGet(`tv/${r.id}`, apiKey, { append_to_response: "watch/providers" }).catch(() => null));
+    tmdbGet(`tv/${r.id}`, apiKey, { append_to_response: "watch/providers" }).catch(() => { trouble.n++; return null; }));
   const events = [];
   candidates.forEach((r, i) => {
     const j = details[i];
@@ -415,40 +417,47 @@ async function newsSeries(apiKey) {
   return events.sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/** Fecha de estreno EN ESPAÑA de un tipo concreto (3 cines, 2 limitado, 4 digital). */
-function spanishDate(j, types) {
+/** Fecha de estreno EN ESPAÑA de unos tipos (3 cines, 2 limitado, 4 digital) dentro de
+    [from, to]. Una peli puede tener varias: un reestreno conserva la de 1994, y un pase
+    limitado en octubre no es su estreno de enero — vale la que cae en la ventana. */
+function spanishDate(j, types, from, to) {
   const es = j?.release_dates?.results?.find((r) => r.iso_3166_1 === "ES")?.release_dates || [];
-  const dates = es.filter((d) => types.includes(d.type)).map((d) => (d.release_date || "").slice(0, 10)).filter(Boolean).sort();
-  return dates[0] || "";
+  return es.filter((d) => types.includes(d.type))
+    .map((d) => (d.release_date || "").slice(0, 10))
+    .filter((d) => d >= from && d <= to)
+    .sort()[0] || "";
 }
 
-async function movieList(apiKey, params, types, take = 12) {
+async function movieList(apiKey, trouble, params, types, take = 12) {
+  const from = params["release_date.gte"];
+  const to = params["release_date.lte"];
   const j = await tmdbGet("discover/movie", apiKey, { sort_by: "popularity.desc", include_adult: "false", region: "ES", ...params })
-    .catch(() => ({ results: [] }));
+    .catch(() => { trouble.n++; return { results: [] }; });
   const candidates = uniqueById(j.results || []).slice(0, take);
   const details = await inBatches(candidates, 4, (r) =>
-    tmdbGet(`movie/${r.id}`, apiKey, { append_to_response: "release_dates,watch/providers" }).catch(() => null));
+    tmdbGet(`movie/${r.id}`, apiKey, { append_to_response: "release_dates,watch/providers" }).catch(() => { trouble.n++; return null; }));
   return candidates.map((r, i) => ({
     item: shortSynopsis(mapTmdbResult({ ...r, media_type: "movie" })),
-    date: spanishDate(details[i], types) || r.release_date || "",
+    // sin fecha española conocida: la general si cuadra; si no, mejor ninguna que una falsa
+    date: spanishDate(details[i], types, from, to) || (r.release_date >= from && r.release_date <= to ? r.release_date : ""),
     provider: providerES(details[i]),
   }));
 }
 
-async function newsMovies(apiKey) {
+async function newsMovies(apiKey, trouble) {
   const [cinema, streaming, soon] = await Promise.all([
-    movieList(apiKey, { with_release_type: "2|3", "release_date.gte": dayFromToday(-14), "release_date.lte": dayFromToday(3) }, [3, 2]),
-    movieList(apiKey, {
+    movieList(apiKey, trouble, { with_release_type: "2|3", "release_date.gte": dayFromToday(-14), "release_date.lte": dayFromToday(3) }, [3, 2]),
+    movieList(apiKey, trouble, {
       with_release_type: "4", "release_date.gte": dayFromToday(-30), "release_date.lte": dayFromToday(1),
       watch_region: "ES", with_watch_monetization_types: "flatrate",
     }, [4]),
-    movieList(apiKey, { with_release_type: "2|3", "release_date.gte": dayFromToday(4), "release_date.lte": dayFromToday(60) }, [3, 2]),
+    movieList(apiKey, trouble, { with_release_type: "2|3", "release_date.gte": dayFromToday(4), "release_date.lte": dayFromToday(60) }, [3, 2]),
   ]);
   const newest = (a, b) => b.date.localeCompare(a.date);
   return {
     cinema: cinema.sort(newest),
     streaming: streaming.filter((m) => m.provider).sort(newest),
-    soon: soon.filter((m) => m.date >= dayFromToday(0)).sort((a, b) => a.date.localeCompare(b.date)),
+    soon: soon.sort((a, b) => (a.date || "9").localeCompare(b.date || "9")), // sin fecha, al final
   };
 }
 
@@ -457,10 +466,12 @@ export async function fetchNews(apiKey, { force = false } = {}) {
   let cached = null;
   try { cached = JSON.parse(localStorage.getItem(NEWS_CACHE)); } catch { /* nada */ }
   if (!force && cached && Date.now() - cached.ts < 6 * 36e5 && cached.day === dayFromToday(0)) return cached.data;
-  const [series, movies] = await Promise.all([newsSeries(apiKey), newsMovies(apiKey)]);
+  const trouble = { n: 0 };
+  const [series, movies] = await Promise.all([newsSeries(apiKey, trouble), newsMovies(apiKey, trouble)]);
   const data = { series, movies };
   const empty = !series.length && !movies.cinema.length && !movies.streaming.length && !movies.soon.length;
-  if (empty) { if (cached) return cached.data; throw new Error("sin datos"); } // sin red: lo último que hubo
+  if (empty && trouble.n) { if (cached) return cached.data; throw new Error("sin red"); } // lo último que hubo
+  if (trouble.n) return data; // a medias: se enseña, pero no se guarda 6 h — se reintenta al volver a entrar
   try { localStorage.setItem(NEWS_CACHE, JSON.stringify({ ts: Date.now(), day: dayFromToday(0), data })); }
   catch { try { localStorage.removeItem(NEWS_CACHE); } catch { /* nada */ } }
   return data;

@@ -1568,6 +1568,9 @@ function NewsView({ lib, tmdbKey, alerts, onOpen, onClose }) {
             <NewsSection title="Próximamente en cines" count={news.movies.soon.length}>
               {news.movies.soon.map((ev, i) => row(ev, i, { text: "Cines", cls: "bg-white/5 text-snow ring-line" }))}
             </NewsSection>
+            {!news.movies.cinema.length && !news.movies.streaming.length && !news.movies.soon.length && (
+              <p className="mt-8 text-center text-sm text-fog">Ahora mismo no hay estrenos de pelis que enseñar.</p>
+            )}
           </>
         )}
         <p className="mt-6 text-center text-[10px] text-fog/50">Fechas y plataformas: TMDB y JustWatch · pueden variar</p>
@@ -2191,7 +2194,10 @@ export default function App() {
     .map((i) => `${i.tmdbId}:${i.status}`).sort().join("|");
   useEffect(() => {
     if (!alertsOn || !tmdbKey) return undefined;
-    const t = setTimeout(() => { syncAlerts(libRef.current, tmdbKey); }, 2500);
+    const t = setTimeout(async () => {
+      // -1: quitaste el permiso en los Ajustes de Android → que el interruptor no mienta
+      if ((await syncAlerts(libRef.current, tmdbKey)) === -1) setAlertsOn(false);
+    }, 2500);
     return () => clearTimeout(t);
   }, [alertsOn, tmdbKey, seriesSig]);
   // tocar un aviso abre la ficha de esa serie
@@ -2200,7 +2206,7 @@ export default function App() {
     let alive = true;
     onAlertTap((tmdbId) => {
       const it = libRef.current.find((i) => i.type === "series" && i.tmdbId === tmdbId);
-      if (it) { setNewsOpen(false); setDetailId(it.id); }
+      if (it) { setNewsOpen(false); setPreview(null); setDetailId(it.id); }
     }).then((f) => { if (alive) off = f; else f(); });
     return () => { alive = false; off(); };
   }, []);

@@ -72,9 +72,12 @@ export function useBackLayer(open, onClose) {
 // Android: botón físico o gesto de volver.
 if (isNative()) {
   import("@capacitor/app")
-    .then(({ App }) => App.addListener("backButton", ({ canGoBack }) => {
-      if (canGoBack) history.back();
-      else App.minimizeApp();
+    .then(({ App }) => App.addListener("backButton", () => {
+      // manda nuestra pila, no el `canGoBack` del WebView: una entrada suelta del
+      // historial haría que un «atrás» no hiciera nada
+      if (!stack.length) App.minimizeApp();
+      else if (guarded) history.back();
+      else stack[stack.length - 1].close();
     }))
     .catch(() => { /* sin plugin: Android hace lo de siempre */ });
 }

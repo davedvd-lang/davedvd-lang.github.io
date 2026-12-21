@@ -31,12 +31,15 @@ const TV = {
   70523: { status: "Ended", last_episode_to_air: { season_number: 3, episode_number: 8, air_date: "2020-06-27" }, next_episode_to_air: null },
 };
 const movie = (id, title, release = "2026-12-01") => ({ id, title, release_date: release, overview: `Sinopsis de ${title}.`, vote_average: 7, poster_path: `/m${id}.jpg` });
-const esDate = (type, date) => ({ release_dates: { results: [{ iso_3166_1: "ES", release_dates: [{ type, release_date: `${date}T00:00:00.000Z` }] }] } });
+const esDates = (...ds) => ({ release_dates: { results: [{ iso_3166_1: "ES", release_dates: ds.map(([type, date]) => ({ type, release_date: `${date}T00:00:00.000Z` })) }] } });
+const esDate = (type, date) => esDates([type, date]);
 const MOVIE = {
   2001: esDate(3, "2026-12-12"),
   2002: esDate(3, "2027-01-09"),
   2003: { ...esDate(4, "2026-12-12"), ...flat("Netflix") },
   2004: esDate(4, "2026-12-14"),
+  2005: esDates([3, "1994-10-28"], [3, "2026-12-16"]), // reestreno
+  2006: esDates([2, "2026-10-10"], [3, "2027-01-15"]), // pase limitado en octubre, cines en enero
 };
 let discoverCalls = 0;
 let tvDetailCalls = {};
@@ -59,8 +62,8 @@ async function newCtx({ key = true, offline = false } = {}) {
     const type = p.get("with_release_type");
     const gte = p.get("release_date.gte");
     const results = type === "4" ? [movie(2003, "Peli Netflix"), movie(2004, "Sin Plataforma")]
-      : gte === "2026-12-03" ? [movie(2001, "Estreno Cines")]
-      : gte === "2026-12-21" ? [movie(2002, "Peli Futura", "2026-12-25")] : [];
+      : gte === "2026-12-03" ? [movie(2001, "Estreno Cines"), movie(2005, "Reestreno", "1994-10-14")]
+      : gte === "2026-12-21" ? [movie(2002, "Peli Futura", "2026-12-25"), movie(2006, "De Festival", "2026-09-01")] : [];
     r.fulfill({ json: { results } });
   });
   await ctx.route(/api\.themoviedb\.org\/3\/tv\/\d+(\?|$)/, (r) => {
@@ -142,6 +145,8 @@ ok("   Nuevas en plataformas: «Peli Netflix · Netflix»", plat.includes("PeliN
 ok("   sin la que no está en ninguna plataforma", !plat.includes("SinPlataforma"));
 const prox = ((await dlg.getByRole("region", { name: "Próximamente en cines" }).textContent()) || "").replace(/\s/g, "");
 ok("   Próximamente en cines: la fecha de España (9 ene), no la de EE. UU. (25 dic)", prox.includes("PeliFuturaCines9ene"));
+ok("   un reestreno sale con la fecha de ahora (Ayer), no con la de 1994", cines.includes("ReestrenoCinesAyer"));
+ok("   una con pase limitado en octubre no se pierde: 15 ene", prox.includes("DeFestivalCines15ene"));
 await page.screenshot({ path: "shot28-pelis.png" });
 
 // ─── 4. caché: volver a abrir no vuelve a pedir nada ───
@@ -156,6 +161,31 @@ ok("   al volver a abrirla, sale de la caché (sin pedir de nuevo)", discoverCal
 ok("   sin errores de JS", errors.length === 0);
 if (errors.length) console.log(errors);
 await ctx.close();
+
+// ─── TMDB falla a medias: se enseña lo que hay, pero no se guarda 6 h ───
+{
+  const c = await newCtx();
+  let caido = true;
+  await c.route(/\/3\/discover\/movie/, (r) => (caido ? r.abort() : r.fallback()));
+  const p = await c.newPage();
+  await p.clock.setFixedTime(new Date("2026-12-17T12:00:00"));
+  await p.goto(FILE_URL + "?demo");
+  await p.waitForTimeout(600);
+  const abrirPelis = async () => {
+    await p.getByRole("button", { name: "Abrir Novedades" }).click();
+    await p.waitForTimeout(900);
+    await p.getByRole("dialog", { name: "Novedades" }).getByRole("tab", { name: "Pelis" }).click();
+    await p.waitForTimeout(300);
+  };
+  await abrirPelis();
+  ok("   fallo a medias: Pelis lo dice en vez de quedarse en blanco", (await p.getByText(/no hay estrenos de pelis/).count()) === 1);
+  caido = false;
+  await p.getByRole("button", { name: "Cerrar Novedades" }).click();
+  await p.waitForTimeout(450);
+  await abrirPelis();
+  ok("   y al volver a entrar ya salen (no se guardó la lista coja)", (await p.getByText("Estreno Cines").count()) === 1);
+  await c.close();
+}
 
 // ─── 5. sin conexión y sin clave ───
 {
