@@ -5,5 +5,11 @@
   "backgroundColor": "#0b0e16",
   "android": {
     "allowMixedContent": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_butaca",
+      "iconColor": "#F4B43E"
+    }
   }
 }

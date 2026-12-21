@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <application
         android:allowBackup="true"
@@ -40,4 +41,10 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Avisos de capítulos (@capacitor/local-notifications): el plugin pide alarmas
+         EXACTAS, que Google Play vigila y que aquí no hacen falta — un «hoy sale el
+         T2·E4» puede llegar unos minutos tarde. Sin este permiso el plugin usa
+         alarmas normales (setAndAllowWhileIdle). -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="remove" />
 </manifest>

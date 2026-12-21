@@ -7,7 +7,7 @@ no necesitan red ni claves.
 
 ```bash
 npm run build
-node tests/smoke28.mjs  # el más reciente; cada smokeN cubre una tanda de features
+node tests/smoke29.mjs  # el más reciente; cada smokeN cubre una tanda de features
 ```
 
 Requieren `playwright-core` (`npm i -D playwright-core`) y un Chromium local:
@@ -44,6 +44,7 @@ ajusta `executablePath` al principio de cada script si tu Chromium no está en
 | smoke26.mjs | botón «atrás» (capas apiladas, tráiler, vista previa → ficha, pestañas, Descubrir, sin «atrás» fantasma) y Mejores/Peores + filtro por estrellas |
 | smoke27.mjs | opiniones en español en la ficha (filtro de idioma, markdown limpio, «Leer más», FilmAffinity, caché antigua renovada) |
 | smoke28.mjs | Novedades: de tus series (capítulos y «vuelve»), estrenos de la semana y próximamente, cines/plataformas/próximos en España, caché, sin red, sin clave |
+| smoke29.mjs | avisos de capítulos: apagados por defecto, permiso, qué se programa (y qué no), reprogramar sin duplicados, tocar el aviso, apagar, permiso denegado, web |
 
 **Fallo intermitente conocido (smoke11, «sigue cerrada tras recargar»):** de vez en
 cuando (≈1 de cada 10) el Chromium de pruebas pierde escrituras de localStorage al

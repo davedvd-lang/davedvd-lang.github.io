@@ -79,6 +79,23 @@ vuelve a Hoy, y sin nada abierto minimiza la app. Antes, sin el plugin, Android
 cerraba la app aunque hubiera una ficha abierta. Una pantalla superpuesta nueva
 solo tiene que llamar a `useBackLayer(abierta, cerrar)`.
 
+## Avisos de capítulos (notificaciones)
+
+Desde la 1.8, `@capacitor/local-notifications` + `src/alerts.js`: notificaciones
+**locales** (sin servidor) programadas a las 10:00 del día en que sale un capítulo de
+tus series (las fechas vienen de TMDB). Apagadas por defecto; se activan desde
+Novedades o Stats, y entonces Android pide el permiso de notificaciones (Android 13+).
+
+- Se reprograman al abrir la app y cuando cambian tus series: se cancelan las
+  nuestras (`extra.butaca`) y se programan las vigentes (máx. 40).
+- **Sin alarmas exactas**: el plugin declara `SCHEDULE_EXACT_ALARM`, que Google Play
+  vigila; el manifiesto de la app lo quita (`tools:node="remove"`) y el plugin usa
+  alarmas normales (`setAndAllowWhileIdle`): el aviso puede llegar unos minutos tarde.
+- Icono de la barra de estado: `res/drawable/ic_stat_butaca.xml` (claqueta blanca),
+  configurado en `capacitor.config.json` → `plugins.LocalNotifications`.
+- Canal «Capítulos nuevos» (Ajustes → Apps → Butaca → Notificaciones).
+- Tocar un aviso abre la ficha de esa serie.
+
 ## Copia de seguridad automática (Google)
 
 Desde la versión 1.2 la app deja un espejo de la videoteca en `butaca-backup.json` y

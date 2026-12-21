@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDownAZ, Ban, CalendarDays, Check, ChevronRight, Clapperboard, Clock3, Dices,
+  ArrowDownAZ, Ban, Bell, CalendarDays, Check, ChevronRight, Clapperboard, Clock3, Dices,
   Download, Film, Flame, Globe, History, Home, KeyRound, Pause, Play, Plus, Popcorn,
   Repeat, RotateCcw, Search, Share2, Sparkles, Star, StickyNote, ThumbsDown, Timer,
   Trash2, Tv, Upload, X,
@@ -14,6 +14,7 @@ import { shareCard } from "./share.js";
 import { TMDB_LOGO, JUSTWATCH_LOGO } from "./brand.js";
 import { isNative, saveBlob } from "./native.js";
 import { useBackLayer } from "./back.js";
+import { alertsEnabled, alertsSupported, disableAlerts, enableAlerts, onAlertTap, syncAlerts } from "./alerts.js";
 import { backupEnabled, mirrorStatus, onMirrorStatus, scheduleMirror, takeRestoredCount } from "./backup.js";
 
 /** Versión de la app (de android/app/build.gradle, ver build.mjs): Stats la enseña
@@ -1450,7 +1451,7 @@ function NewsSection({ title, hint, children, count }) {
   );
 }
 
-function NewsView({ lib, tmdbKey, onOpen, onClose }) {
+function NewsView({ lib, tmdbKey, alerts, onOpen, onClose }) {
   useBackLayer(true, onClose);
   const [tab, setTab] = useState("series");
   const [news, setNews] = useState(null);     // null = cargando
@@ -1517,8 +1518,25 @@ function NewsView({ lib, tmdbKey, onOpen, onClose }) {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-[max(env(safe-area-inset-bottom),20px)]">
+        {tab === "series" && alerts && !alerts.on
+          && lib.some((i) => i.type === "series" && i.tmdbId && (i.status === "watching" || i.status === "paused")) && (
+          <button
+            onClick={alerts.toggle}
+            className="mt-4 flex w-full items-center gap-3 rounded-2xl bg-brass/10 p-3.5 text-left ring-1 ring-brass/25 transition-transform active:scale-[.98]"
+          >
+            <Bell size={18} className="shrink-0 text-brass" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-bold text-snow">¿Te aviso cuando salgan?</span>
+              <span className="mt-0.5 block text-xs leading-relaxed text-fog">
+                Una notificación el día que sale un capítulo de las series que estás viendo.
+              </span>
+            </span>
+            <span className="shrink-0 rounded-full bg-brass px-3 py-1.5 text-xs font-bold text-ink">Activar</span>
+          </button>
+        )}
+
         {tab === "series" && (
-          <NewsSection title="De tus series" hint="última semana y próximas" count={mine?.length ?? 1}>
+          <NewsSection title="De tus series" hint={alerts?.on ? "🔔 con avisos" : "última semana y próximas"} count={mine?.length ?? 1}>
             {mine ? mine.map(seriesRow) : <div className="h-[84px] animate-pulse rounded-2xl bg-panel" />}
           </NewsSection>
         )}
@@ -1811,7 +1829,7 @@ function BackupStatus() {
   );
 }
 
-function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImport }) {
+function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImport, alerts }) {
   const [draft, setDraft] = useState(tmdbKey);
   const [editKey, setEditKey] = useState(!tmdbKey); // con clave puesta, el bloque se pliega
   // Con clave integrada en el build no hay nada que configurar: se oculta todo el bloque.
@@ -1950,6 +1968,29 @@ function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImp
         </p>
       </div>
 
+      {alerts && (
+        <div className="mt-3 flex items-center gap-3 rounded-3xl bg-panel p-4 ring-1 ring-line">
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-2 text-sm font-bold text-snow">
+              <Bell size={15} className="text-brass" /> Avisos de capítulos
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-fog">
+              Una notificación el día que sale un capítulo de las series que estás viendo, y si
+              vuelve alguna que ya acabaste.
+            </p>
+          </div>
+          <button
+            role="switch"
+            aria-checked={alerts.on}
+            aria-label="Avisos de capítulos"
+            onClick={alerts.toggle}
+            className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${alerts.on ? "bg-brass" : "bg-panel2 ring-1 ring-line"}`}
+          >
+            <span className={`absolute top-1 h-5 w-5 rounded-full bg-snow shadow transition-all ${alerts.on ? "left-6" : "left-1"}`} />
+          </button>
+        </div>
+      )}
+
       <div className="mt-3 rounded-3xl bg-panel p-4 ring-1 ring-line">
         <p className="flex items-center gap-2 text-sm font-bold text-snow">
           <Download size={15} className="text-brass" /> Copia de seguridad
@@ -2068,6 +2109,7 @@ export default function App() {
   });
   const [quickStart, setQuickStart] = useState(false); // primeros pasos: «¿Qué has visto ya?»
   const [newsOpen, setNewsOpen] = useState(false);     // Novedades: estrenos de series y pelis
+  const [alertsOn, setAlertsOn] = useState(alertsEnabled); // avisos de capítulos (Android)
   const [deckQuota, setDeckQuota] = useState(loadDeckQuota); // {start, count} de la tanda (cierre 12 h)
   const deckLoading = useRef(false);
   const [deckBusy, setDeckBusy] = useState(false);  // el ref no repinta: esto sí da señal visible
@@ -2139,6 +2181,45 @@ export default function App() {
     setToast({ msg, key: Date.now() });
     toastTimer.current = setTimeout(() => setToast(null), ms);
   };
+
+  /* Avisos de capítulos (src/alerts.js): con ellos activados, al abrir la app y cada
+     vez que cambian tus series (o su estado) se reprograman los de los próximos días. */
+  const libRef = useRef(lib);
+  libRef.current = lib;
+  const seriesSig = lib
+    .filter((i) => i.type === "series" && i.tmdbId)
+    .map((i) => `${i.tmdbId}:${i.status}`).sort().join("|");
+  useEffect(() => {
+    if (!alertsOn || !tmdbKey) return undefined;
+    const t = setTimeout(() => { syncAlerts(libRef.current, tmdbKey); }, 2500);
+    return () => clearTimeout(t);
+  }, [alertsOn, tmdbKey, seriesSig]);
+  // tocar un aviso abre la ficha de esa serie
+  useEffect(() => {
+    let off = () => {};
+    let alive = true;
+    onAlertTap((tmdbId) => {
+      const it = libRef.current.find((i) => i.type === "series" && i.tmdbId === tmdbId);
+      if (it) { setNewsOpen(false); setDetailId(it.id); }
+    }).then((f) => { if (alive) off = f; else f(); });
+    return () => { alive = false; off(); };
+  }, []);
+  const toggleAlerts = async () => {
+    if (alertsOn) {
+      await disableAlerts();
+      setAlertsOn(false);
+      say("🔕 Avisos de capítulos desactivados");
+      return;
+    }
+    const ok = await enableAlerts();
+    setAlertsOn(ok);
+    say(
+      ok ? "🔔 Te avisaré el día que salga un capítulo de tus series"
+        : "Sin permiso para avisarte: actívalo en Ajustes → Apps → Butaca → Notificaciones",
+      ok ? 3000 : 5000
+    );
+  };
+  const alerts = alertsSupported() ? { on: alertsOn, toggle: toggleAlerts } : null;
 
   // Si main.jsx ha recuperado la videoteca de la copia de Android, que se note.
   useEffect(() => {
@@ -2652,7 +2733,7 @@ export default function App() {
         )}
         {tab === "stats" && (
           <StatsView lib={lib} activity={activity} tmdbKey={tmdbKey} onSaveKey={saveKey} onReset={resetData}
-            onExport={exportData} onImport={importData} />
+            onExport={exportData} onImport={importData} alerts={tmdbKey ? alerts : null} />
         )}
       </main>
 
@@ -2669,7 +2750,7 @@ export default function App() {
           onDecide={deckDecide} onInfo={openFromSearch} onLoadMore={() => deckMore()} onClose={() => setDeck(null)} />
       )}
       {newsOpen && (
-        <NewsView lib={lib} tmdbKey={tmdbKey} onOpen={openFromSearch} onClose={() => setNewsOpen(false)} />
+        <NewsView lib={lib} tmdbKey={tmdbKey} alerts={alerts} onOpen={openFromSearch} onClose={() => setNewsOpen(false)} />
       )}
       {detail && (
         <DetailSheet
