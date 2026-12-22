@@ -19,6 +19,7 @@ export async function installAndroid(ctx, { permission = "prompt", grant = true 
       get permission() { return load("permission", permission); },
       set permission(v) { save("permission", v); },
       get channel() { return load("channel", null); },
+      get settingsOpened() { return load("ajustes", 0); }, // veces que se abrió «Alarmas y recordatorios»
       file: (p) => load(`file:${p}`, null),
       // lo que hace el botón físico: el plugin App avisa a la app con canGoBack
       back() { android.emit("App", "backButton", { canGoBack: history.state?.butaca === "capa" }); },
@@ -41,6 +42,9 @@ export async function installAndroid(ctx, { permission = "prompt", grant = true 
       "LocalNotifications.schedule": ({ notifications }) => {
         const ids = notifications.map((n) => n.id);
         if (ids.some((id) => !Number.isInteger(id) || Math.abs(id) > 2147483647)) throw new Error("identifier not int");
+        // como el plugin de verdad (LocalNotificationsPlugin.doSchedule): si alguno quiere
+        // alarma EXACTA —el valor por defecto— y la app no tiene ese permiso, abre Ajustes
+        if (notifications.some((n) => n.isExactNotification !== false)) save("ajustes", load("ajustes", 0) + 1);
         save("pending", [...load("pending", []).filter((n) => !ids.includes(n.id)), ...notifications]);
         return { notifications: ids.map((id) => ({ id })) };
       },

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDownAZ, Ban, Bell, CalendarDays, Check, ChevronRight, Clapperboard, Clock3, Dices,
+  ArrowDownAZ, Ban, Bell, BellOff, CalendarDays, Check, ChevronRight, Clapperboard, Clock3, Dices,
   Download, Film, Flame, Globe, History, Home, KeyRound, Pause, Play, Plus, Popcorn,
   Repeat, RotateCcw, Search, Share2, Sparkles, Star, StickyNote, ThumbsDown, Timer,
   Trash2, Tv, Upload, X,
@@ -14,7 +14,7 @@ import { shareCard } from "./share.js";
 import { TMDB_LOGO, JUSTWATCH_LOGO } from "./brand.js";
 import { isNative, saveBlob } from "./native.js";
 import { useBackLayer } from "./back.js";
-import { alertsEnabled, alertsSupported, disableAlerts, enableAlerts, onAlertTap, syncAlerts } from "./alerts.js";
+import { alertScope, alertsEnabled, alertsSupported, alertWorthy, cancelSeriesAlerts, disableAlerts, enableAlerts, onAlertTap, syncAlerts } from "./alerts.js";
 import { backupEnabled, mirrorStatus, onMirrorStatus, scheduleMirror, takeRestoredCount } from "./backup.js";
 
 /** Versión de la app (de android/app/build.gradle, ver build.mjs): Stats la enseña
@@ -871,7 +871,14 @@ function Reviews({ item, reviews }) {
   );
 }
 
-function DetailSheet({ item, preview = false, extras, update, onApplyUpdate, onNote, onShare, onClose, onSetStatus, onSetEpisode, onEpisodeDate, onAdvance, onRate, onRewatch, onRemove }) {
+const SCOPE_TEXT = {
+  all: "Te aviso de cada capítulo nuevo",
+  back: "Te aviso si vuelve con otra temporada",
+  premiere: "Te aviso cuando se estrene",
+  none: "Sin avisos de esta serie",
+};
+
+function DetailSheet({ item, preview = false, alerts, extras, update, onApplyUpdate, onNote, onShare, onClose, onSetStatus, onSetEpisode, onEpisodeDate, onAdvance, onRate, onRewatch, onRemove }) {
   const isSeries = item.type === "series";
   const prog = isSeries ? seriesProgress(item) : null;
   const left = lastSeenLabel(item);
@@ -1096,6 +1103,17 @@ function DetailSheet({ item, preview = false, extras, update, onApplyUpdate, onN
               <Repeat size={14} className="shrink-0" />
               Revisionado nº{(item.rewatches || 0) + 1} en curso — tu historial de «vista» se conserva.
             </p>
+          )}
+
+          {alerts?.on && !preview && isSeries && item.tmdbId && !["dropped", "skipped"].includes(item.status) && (
+            <div className="flex items-center justify-between rounded-2xl bg-panel2 py-1 pl-3.5 pr-1.5 ring-1 ring-line">
+              <p className="text-xs font-semibold text-snow">{SCOPE_TEXT[alertScope(item)]}</p>
+              <BellButton
+                title={item.title}
+                on={alertScope(item) !== "none"}
+                onToggle={() => alerts.set(item, alertScope(item) === "none")}
+              />
+            </div>
           )}
 
           {["watched", "watching", "paused", "watchlist"].includes(item.status) && !preview && (
@@ -1413,12 +1431,29 @@ const NEWS_BADGE = {
   episode: { text: (e) => `T${e.season}·E${e.episode}`, cls: "bg-white/5 text-snow ring-line" },
 };
 
-function NewsRow({ ev, badge, badgeCls, owned, onOpen }) {
-  const when = whenLabel(ev.date);
+/** Campana de una serie: encendida = te avisará; tocar la cambia (`item.alerts`). */
+function BellButton({ title, on, onToggle }) {
+  const Icon = on ? Bell : BellOff;
   return (
     <button
+      role="switch"
+      aria-checked={on}
+      aria-label={`Avisos de ${title}`}
+      onClick={onToggle}
+      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-transform active:scale-90 ${on ? "text-brass" : "text-fog/50"}`}
+    >
+      <Icon size={19} className={on ? "fill-brass/25" : ""} />
+    </button>
+  );
+}
+
+function NewsRow({ ev, badge, badgeCls, owned, bell, onOpen }) {
+  const when = whenLabel(ev.date);
+  return (
+    <div className="flex items-center rounded-2xl bg-panel ring-1 ring-line">
+    <button
       onClick={() => onOpen(ev.item)}
-      className="flex w-full items-center gap-3 rounded-2xl bg-panel p-2.5 text-left ring-1 ring-line transition-transform active:scale-[.98]"
+      className="flex min-w-0 flex-1 items-center gap-3 p-2.5 text-left transition-transform active:scale-[.98]"
     >
       <Poster item={ev.item} className="h-16 w-11 shrink-0 rounded-xl" emojiClass="text-xl" />
       <span className="min-w-0 flex-1">
@@ -1435,6 +1470,8 @@ function NewsRow({ ev, badge, badgeCls, owned, onOpen }) {
         </span>
       )}
     </button>
+    {bell && <span className="pr-1.5"><BellButton title={ev.item.title} {...bell} /></span>}
+    </div>
   );
 }
 
@@ -1470,13 +1507,14 @@ function NewsView({ lib, tmdbKey, alerts, onOpen, onClose }) {
   const week = dayFromToday(7);
   const seriesWeek = news?.series.filter((e) => e.date <= week) || [];
   const seriesSoon = news?.series.filter((e) => e.date > week) || [];
-  const row = (ev, i, badge, owned = ownedOf(ev.item)) => (
+  const row = (ev, i, badge, owned = ownedOf(ev.item), bell = null) => (
     <NewsRow
       key={`${ev.item.tmdbId || ev.item.id}-${ev.date}-${i}`}
       ev={ev}
       badge={badge?.text}
       badgeCls={badge?.cls}
       owned={owned}
+      bell={bell}
       onOpen={onOpen}
     />
   );
@@ -1484,7 +1522,11 @@ function NewsView({ lib, tmdbKey, alerts, onOpen, onClose }) {
     const b = NEWS_BADGE[ev.kind];
     const yours = mine?.includes(ev); // en «De tus series» ya se sabe que es tuya
     const text = ev.kind === "season" && yours ? `Vuelve · T${ev.season}` : b.text(ev);
-    return row(ev, i, { text, cls: b.cls }, yours ? null : ownedOf(ev.item));
+    if (!yours) return row(ev, i, { text, cls: b.cls });
+    // la campana dice la verdad: encendida solo si de este capítulo se avisa
+    const now = lib.find((it) => it.id === ev.item.id) || ev.item;
+    const on = alertWorthy(ev, now);
+    return row(ev, i, { text, cls: b.cls }, null, alerts?.on ? { on, onToggle: () => alerts.set(now, !on) } : null);
   };
   const loading = (
     <div className="mt-5 space-y-2" aria-label="Cargando">
@@ -1536,7 +1578,7 @@ function NewsView({ lib, tmdbKey, alerts, onOpen, onClose }) {
         )}
 
         {tab === "series" && (
-          <NewsSection title="De tus series" hint={alerts?.on ? "🔔 con avisos" : "última semana y próximas"} count={mine?.length ?? 1}>
+          <NewsSection title="De tus series" hint={alerts?.on ? "toca la campana: 🔔 avisa · 🔕 no" : "última semana y próximas"} count={mine?.length ?? 1}>
             {mine ? mine.map(seriesRow) : <div className="h-[84px] animate-pulse rounded-2xl bg-panel" />}
           </NewsSection>
         )}
@@ -1979,7 +2021,7 @@ function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImp
             </p>
             <p className="mt-1 text-xs leading-relaxed text-fog">
               Una notificación el día que sale un capítulo de las series que estás viendo, y si
-              vuelve alguna que ya acabaste.
+              vuelve alguna que ya acabaste. Con la campana de cada serie eliges de cuáles no.
             </p>
           </div>
           <button
@@ -2191,7 +2233,7 @@ export default function App() {
   libRef.current = lib;
   const seriesSig = lib
     .filter((i) => i.type === "series" && i.tmdbId)
-    .map((i) => `${i.tmdbId}:${i.status}`).sort().join("|");
+    .map((i) => `${i.tmdbId}:${i.status}:${i.alerts ?? ""}`).sort().join("|");
   useEffect(() => {
     if (!alertsOn || !tmdbKey) return undefined;
     const t = setTimeout(async () => {
@@ -2225,7 +2267,13 @@ export default function App() {
       ok ? 3000 : 5000
     );
   };
-  const alerts = alertsSupported() ? { on: alertsOn, toggle: toggleAlerts } : null;
+  // la campana de cada serie
+  const setSeriesAlerts = (item, on) => {
+    patch(item.id, (i) => ({ ...i, alerts: on }));
+    if (!on) cancelSeriesAlerts(item.tmdbId);
+    say(on ? `🔔 Te avisaré de cada capítulo de «${item.title}»` : `🔕 Sin avisos de «${item.title}»`);
+  };
+  const alerts = alertsSupported() ? { on: alertsOn, toggle: toggleAlerts, set: setSeriesAlerts } : null;
 
   // Si main.jsx ha recuperado la videoteca de la copia de Android, que se note.
   useEffect(() => {
@@ -2761,6 +2809,7 @@ export default function App() {
       {detail && (
         <DetailSheet
           item={detail}
+          alerts={alerts}
           extras={detail.tmdbId ? extras[`${detail.type}:${detail.tmdbId}`] : undefined}
           update={updates[posterKey(detail)]}
           onApplyUpdate={applyUpdate}

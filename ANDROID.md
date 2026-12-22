@@ -91,6 +91,9 @@ Novedades o Stats, y entonces Android pide el permiso de notificaciones (Android
 - **Sin alarmas exactas**: el plugin declara `SCHEDULE_EXACT_ALARM`, que Google Play
   vigila; el manifiesto de la app lo quita (`tools:node="remove"`) y el plugin usa
   alarmas normales (`setAndAllowWhileIdle`): el aviso puede llegar unos minutos tarde.
+  **Hace falta también `isExactNotification: false` en cada aviso**: por defecto el
+  plugin los quiere exactos y, sin el permiso, abre los Ajustes de «Alarmas y
+  recordatorios» cada vez que programa (pasó en la 1.8, con el interruptor en gris).
 - Icono de la barra de estado: `res/drawable/ic_stat_butaca.xml` (claqueta blanca),
   configurado en `capacitor.config.json` → `plugins.LocalNotifications`.
 - Canal «Capítulos nuevos» (Ajustes → Apps → Butaca → Notificaciones).

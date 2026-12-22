@@ -10,6 +10,9 @@
     "LocalNotifications": {
       "smallIcon": "ic_stat_butaca",
       "iconColor": "#F4B43E"
+    },
+    "SystemBars": {
+      "style": "DARK"
     }
   }
 }

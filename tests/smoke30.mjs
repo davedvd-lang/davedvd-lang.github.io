@@ -66,6 +66,30 @@ const atras = async (page) => { await page.evaluate(() => window.__android.back(
   a = await android(page);
   ok("   al reabrir la app siguen siendo 2 (se cancelan y reprograman)", a.pending.length === 2 && a.log.includes("LocalNotifications.cancel"));
 
+  ok("   sin abrir los Ajustes de «Alarmas y recordatorios» (ni al activar ni al reabrir)", (await page.evaluate(() => window.__android.settingsOpened)) === 0);
+
+  // la campana de una serie
+  const campana = () => page.getByRole("switch", { name: "Avisos de Severance", exact: true }).first();
+  await page.getByRole("button", { name: "Abrir Novedades" }).click();
+  await page.waitForTimeout(500);
+  await campana().click();
+  await page.waitForTimeout(300);
+  a = await android(page);
+  ok("1b. quitar la campana de Severance: su aviso se cancela al momento, el de Fleabag sigue", a.pending.length === 1 && a.pending[0].title === "Fleabag" && (await campana().getAttribute("aria-checked")) === "false");
+  await page.reload();
+  await page.waitForTimeout(3400);
+  ok("   y no vuelve al reabrir la app", (await android(page)).pending.every((n) => n.title !== "Severance"));
+  ok("   queda guardado en la videoteca (entra en la copia y al exportar)", await page.evaluate(() => JSON.parse(localStorage.getItem("butaca:lib:v1")).find((i) => i.title === "Severance").alerts === false));
+  await page.getByText("Severance").first().click();
+  await page.waitForTimeout(500);
+  ok("   su ficha dice «Sin avisos de esta serie»", (await page.getByText("Sin avisos de esta serie").count()) === 1);
+  await campana().click();
+  await page.waitForTimeout(3200);
+  ok("   encenderla desde la ficha la reprograma", (await android(page)).pending.some((n) => n.title === "Severance") && (await page.getByText("Te aviso de cada capítulo nuevo").count()) === 1);
+  await page.screenshot({ path: "shot30-ficha.png" });
+  await page.getByRole("button", { name: "Cerrar ficha" }).click();
+  await page.waitForTimeout(450);
+
   await page.evaluate(() => window.__android.emit("LocalNotifications", "localNotificationActionPerformed", { actionId: "tap", notification: window.__android.pending.find((n) => n.title === "Severance") }));
   await page.waitForTimeout(500);
   ok("2. tocar el aviso abre la ficha de Severance", (await page.getByRole("button", { name: "Cerrar ficha" }).count()) === 1 && (await page.getByRole("dialog").getByText("Severance").count()) > 0);

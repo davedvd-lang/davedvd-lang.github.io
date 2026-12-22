@@ -103,7 +103,10 @@ ok("   «Estreno» (por ver): «Hoy se estrena (T1·E1)»", by("Estreno")?.body 
 ok("   «Pausada»: vuelve con la temporada 2", /Vuelve con la temporada 2/.test(by("Pausada")?.body || ""));
 ok("   nada de: capítulo ya emitido, terminada, E2 de una por ver, abandonada, ni lo de hoy pasadas las 10", !["Dark", "Lista", "Abandonada", "Hoy Tarde"].some((t) => by(t)) && !f.pending.some((n) => n.body.includes("T2·E3")));
 ok("   en su canal «Capítulos nuevos»", f.channel?.name === "Capítulos nuevos" && f.pending.every((n) => n.channelId === "capitulos"));
-ok("   «De tus series» lo indica: «🔔 con avisos»", (await page.getByText("🔔 con avisos").count()) === 1);
+const campana = (t, n = 0) => page.getByRole("switch", { name: `Avisos de ${t}`, exact: true }).nth(n).getAttribute("aria-checked");
+ok("   campanas encendidas donde se avisa: Severance, Fleabag, Estreno, Pausada", (await Promise.all(["Severance", "Fleabag", "Estreno", "Pausada"].map((t) => campana(t)))).every((v) => v === "true"));
+ok("   y apagada donde no: «Lista» (por ver, capítulo 2)", (await campana("Lista")) === "false");
+await page.screenshot({ path: "shot29-campanas.png" });
 await page.evaluate(() => history.back());
 await page.waitForTimeout(400);
 

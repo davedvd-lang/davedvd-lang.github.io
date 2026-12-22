@@ -10,6 +10,9 @@
 //   - series que ya viste enteras: solo si vuelven (primer capítulo de temporada);
 //   - series en «Por ver»: solo el estreno (no cada capítulo de algo que no empezaste).
 //
+// Y por encima de eso manda la campana de cada serie (`item.alerts`): false = de esta
+// no quiero avisos; true = de esta, cada capítulo; sin tocar = lo de arriba.
+//
 // En cada sincronización se cancelan los avisos nuestros y se programan los vigentes:
 // si abandonas una serie o cambia una fecha, no queda ningún aviso viejo.
 // Apagados por defecto: se piden con permiso, desde Novedades o Stats.
@@ -67,18 +70,26 @@ export function alertText(ev) {
   return { title: ev.item.title, body: `Hoy sale el ${ep}${named}` };
 }
 
-/** Qué capítulos merecen aviso (ver arriba). */
-export function alertWorthy(ev) {
-  const st = ev.item.status;
-  if (st === "watching" || st === "paused") return true;
-  return ev.episode === 1; // vistas que vuelven y «Por ver» que se estrenan
+/** Qué capítulos merecen aviso (ver arriba). `item`: la serie tal como está ahora. */
+export function alertWorthy(ev, item = ev.item) {
+  const scope = alertScope(item);
+  return scope === "all" || (scope !== "none" && ev.episode === 1);
 }
 
-async function clearOurs(p) {
+/** De qué avisa esta serie: "all" cada capítulo, "back" solo si vuelve, "premiere" solo
+    el estreno, "none" nada. */
+export function alertScope(item) {
+  if (item.alerts === true) return "all";
+  if (item.alerts === false || item.status === "dropped" || item.status === "skipped") return "none";
+  if (item.status === "watching" || item.status === "paused") return "all";
+  return item.status === "watched" ? "back" : "premiere";
+}
+
+async function clearOurs(p, tmdbId = null) {
   if (!p) return;
   try {
     const { notifications = [] } = await p.getPending();
-    const ours = notifications.filter((n) => n.extra?.butaca);
+    const ours = notifications.filter((n) => n.extra?.butaca && (!tmdbId || n.extra.tmdbId === tmdbId));
     if (ours.length) await p.cancel({ notifications: ours.map((n) => ({ id: n.id })) });
   } catch { /* nada que cancelar */ }
 }
@@ -100,6 +111,13 @@ export async function disableAlerts() {
   await clearOurs(p);
 }
 
+/** Campana apagada: fuera ya los avisos de esa serie, sin esperar a la sincronización
+    (que puede no llegar si cierras la app enseguida). */
+export async function cancelSeriesAlerts(tmdbId) {
+  const { ln: p } = await plugin();
+  await clearOurs(p, tmdbId);
+}
+
 /** Reprograma los avisos de tus series. Devuelve cuántos quedaron programados, o -1 si
     Android ya no da permiso (los quitaste en sus Ajustes): la app apaga el interruptor. */
 export async function syncAlerts(lib, apiKey) {
@@ -112,7 +130,7 @@ export async function syncAlerts(lib, apiKey) {
   const now = new Date();
   const seen = new Set();
   const due = events
-    .filter(alertWorthy)
+    .filter((ev) => alertWorthy(ev))
     .map((ev) => ({ ev, at: atOf(ev.date), id: alertId(ev.item.tmdbId, ev.season, ev.episode) }))
     .filter(({ at, id }) => at > now && !seen.has(id) && seen.add(id))
     .slice(0, MAX);
@@ -132,6 +150,10 @@ export async function syncAlerts(lib, apiKey) {
         ...alertText(ev),
         channelId: CHANNEL,
         schedule: { at, allowWhileIdle: true },
+        // imprescindible: por defecto el plugin los quiere EXACTOS y, sin ese permiso
+        // (quitado del manifiesto a propósito), abre los Ajustes de «Alarmas y
+        // recordatorios» en cada sincronización — pasó en la 1.8
+        isExactNotification: false,
         extra: { butaca: true, tmdbId: ev.item.tmdbId },
       })),
     });

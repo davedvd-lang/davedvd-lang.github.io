@@ -510,7 +510,8 @@ export async function fetchMyEpisodes(lib, apiKey) {
     for (const ep of [entry.last, entry.next]) {
       if (!ep || ep.air < from || ep.air > to) continue;
       const premiere = ep.e === 1;
-      if (it.status === "watched" && !premiere) continue; // ya vista: solo si vuelve
+      // ya vista: solo si vuelve (o si le has encendido la campana)
+      if (it.status === "watched" && !premiere && it.alerts !== true) continue;
       events.push({
         item: it, date: ep.air, season: ep.s, episode: ep.e, name: ep.name,
         kind: premiere ? (ep.s === 1 ? "series" : "season") : "episode",
