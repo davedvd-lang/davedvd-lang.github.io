@@ -1,6 +1,7 @@
 // Tanda «perfeccionando»: compartir series a medias (tarjeta con progreso),
 // plataformas de streaming en la ficha (JustWatch vía TMDB) y reapertura de
 // la sala cuando la tanda de 12 h ya expiró.
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 import { readFileSync } from "node:fs";
 
@@ -39,7 +40,7 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 const ok = (label, cond) => console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`);
 
-await page.goto("file://" + process.cwd() + "/dist/index.html?demo");
+await page.goto(PAGE + "?demo");
 await page.waitForTimeout(700);
 
 // 1. compartir una serie a medias (Severance, viendo T2)

@@ -1,6 +1,7 @@
 // Regresión: con el trending de la página 1 YA decidido entero (usuario
 // intensivo), el deck antes se llenaba solo de clásicas. Ahora pasa páginas
 // hasta traer estrenos frescos y los clásicos quedan en minoría.
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 
 const PNG_POSTER = Buffer.from(
@@ -52,7 +53,7 @@ page.on("pageerror", (e) => errors.push(e.message));
 const ok = (label, cond) => console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`);
 const topTitle = () => page.getByRole("dialog").locator("p.text-xl").first().textContent();
 
-await page.goto("file://" + process.cwd() + "/dist/index.html?demo");
+await page.goto(PAGE + "?demo");
 await page.waitForTimeout(700);
 await page.getByRole("button", { name: "Stats" }).click();
 await page.getByPlaceholder("Pega aquí tu API key…").fill("k");

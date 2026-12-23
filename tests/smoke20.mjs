@@ -10,6 +10,7 @@
 // Aquí se comprueba de punta a punta: buscar el remake sin fecha de estreno teniendo
 // ya el original en la videoteca debe crear una ficha NUEVA, y marcarla como vista
 // debe mover esa y solo esa.
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 
 const PNG_POSTER = Buffer.from(
@@ -44,7 +45,7 @@ page.on("pageerror", (e) => errors.push(e.message));
 let fallos = 0;
 const ok = (label, cond) => { if (!cond) fallos++; console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`); };
 
-await page.goto("file://" + process.cwd() + "/dist/index.html");
+await page.goto(PAGE);
 await page.waitForTimeout(500);
 
 // Videoteca de partida: solo el clásico de 1987, en «Por ver»

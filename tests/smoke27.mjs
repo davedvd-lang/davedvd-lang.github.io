@@ -3,13 +3,14 @@
 // Un compañero del usuario quería «críticas y opiniones, como Letterboxd». Sin
 // servidores ni cuentas: reseñas de usuarios de TMDB, SOLO en español (se piden con
 // language=es-ES y además se filtran aquí), y siempre el salto a FilmAffinity.
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
   "base64"
 );
-const FILE_URL = "file://" + process.cwd() + "/dist/index.html";
+const FILE_URL = PAGE;
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
 let fallos = 0;
 const ok = (label, cond) => { if (!cond) fallos++; console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`); };

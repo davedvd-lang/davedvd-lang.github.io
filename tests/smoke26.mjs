@@ -6,13 +6,14 @@
 //    que hace el botón de Android (plugin @capacitor/app, src/back.js).
 // 2. En «Vistas» se puede ordenar por Mejores/Peores y filtrar por estrellas — para
 //    enseñarle a alguien lo que más (o menos) te gustó.
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
   "base64"
 );
-const FILE_URL = "file://" + process.cwd() + "/dist/index.html";
+const FILE_URL = PAGE;
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
 let fallos = 0;
 const ok = (label, cond) => { if (!cond) fallos++; console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`); };

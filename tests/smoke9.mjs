@@ -2,6 +2,7 @@
 // Antes se guardaba sin `seasons` y el dashboard reventaba en pleno render
 // (app congelada, había que cerrarla y abrirla). Reproduce el caso reportado
 // con «La casa del dragón».
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 
 const PNG_POSTER = Buffer.from(
@@ -34,7 +35,7 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 const ok = (label, cond) => console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`);
 
-await page.goto("file://" + process.cwd() + "/dist/index.html?demo");
+await page.goto(PAGE + "?demo");
 await page.waitForTimeout(700);
 
 // clave TMDB para que Descubrir use el trending

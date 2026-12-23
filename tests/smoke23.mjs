@@ -3,6 +3,7 @@
 // «✓ En tu lista», que se lee como «está en mi lista de pendientes» (como «Mi lista»
 // de Netflix). Dentro de la ficha sí estaba como vista: el fallo era el distintivo,
 // que no decía el estado real. Ahora dice «Vista ★4», «Por ver», «Viendo T1·E3»…
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 
 const PNG = Buffer.from(
@@ -31,7 +32,7 @@ page.on("pageerror", (e) => errors.push(e.message));
 let fallos = 0;
 const ok = (label, cond) => { if (!cond) fallos++; console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`); };
 
-await page.goto("file://" + process.cwd() + "/dist/index.html");
+await page.goto(PAGE);
 await page.waitForTimeout(400);
 await page.evaluate(() => {
   localStorage.setItem("butaca:welcome:v1", "1");

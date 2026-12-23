@@ -5,13 +5,14 @@
 // de que Butaca le sirviera de algo. Ahora, tras la bienvenida, toca las carátulas
 // de lo que ya ha visto (un toque = vista; dos = por ver / viendo) y arranca con su
 // historial — sin inflar la racha ni «vistas este año».
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
   "base64"
 );
-const FILE_URL = "file://" + process.cwd() + "/dist/index.html";
+const FILE_URL = PAGE;
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
 let fallos = 0;
 const ok = (label, cond) => { if (!cond) fallos++; console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`); };

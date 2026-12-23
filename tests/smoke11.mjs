@@ -1,5 +1,6 @@
 // Descubrir v3: mezcla de épocas (trending intercalado con joyas de otras
 // décadas vía discover) y cierre de la sala (30 decisiones por tanda de 12 h).
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 
 const PNG_POSTER = Buffer.from(
@@ -40,7 +41,7 @@ page.on("pageerror", (e) => errors.push(e.message));
 const ok = (label, cond) => console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`);
 const topTitle = () => page.getByRole("dialog").locator("p.text-xl").first().textContent();
 
-await page.goto("file://" + process.cwd() + "/dist/index.html?demo");
+await page.goto(PAGE + "?demo");
 await page.waitForTimeout(700);
 await page.getByRole("button", { name: "Stats" }).click();
 await page.getByPlaceholder("Pega aquí tu API key…").fill("k");

@@ -1,5 +1,6 @@
 // Saludo del dashboard en dos líneas y swipe ⬇ «otro día» en Descubrir:
 // aparta la carta sin guardar nada y reaparece en la siguiente tanda.
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 
 const PNG_POSTER = Buffer.from(
@@ -27,7 +28,7 @@ page.on("pageerror", (e) => errors.push(e.message));
 const ok = (label, cond) => console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`);
 const topTitle = () => page.getByRole("dialog").locator("p.text-xl").first().textContent();
 
-await page.goto("file://" + process.cwd() + "/dist/index.html?demo");
+await page.goto(PAGE + "?demo");
 await page.waitForTimeout(700);
 
 // 1. saludo en dos líneas controladas

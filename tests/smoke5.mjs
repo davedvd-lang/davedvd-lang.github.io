@@ -1,3 +1,4 @@
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
@@ -18,7 +19,7 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 const ok = (label, cond) => console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`);
 
-await page.goto("file://" + process.cwd() + "/dist/index.html?demo");
+await page.goto(PAGE + "?demo");
 await page.waitForTimeout(700);
 
 // 1. preview desde el catálogo local: tocar resultado → ficha con sinopsis y capítulos

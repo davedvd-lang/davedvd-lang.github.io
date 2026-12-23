@@ -7,7 +7,7 @@ no necesitan red ni claves.
 
 ```bash
 npm run build
-node tests/smoke30.mjs  # el más reciente; cada smokeN cubre una tanda de features
+node tests/smoke31.mjs  # el más reciente; cada smokeN cubre una tanda de features
 ```
 
 Requieren `playwright-core` (`npm i -D playwright-core`) y un Chromium local:
@@ -46,10 +46,10 @@ ajusta `executablePath` al principio de cada script si tu Chromium no está en
 | smoke28.mjs | Novedades: de tus series (capítulos y «vuelve»), estrenos de la semana y próximamente, cines/plataformas/próximos en España, caché, sin red, sin clave |
 | smoke29.mjs | avisos de capítulos: apagados por defecto, permiso, qué se programa (y qué no), reprogramar sin duplicados, tocar el aviso, apagar, permiso denegado, web |
 | smoke30.mjs | **el camino real de Android** (puente nativo auténtico, `android-bridge.mjs`): avisos, permiso retirado, tocar un aviso, botón atrás, copia de seguridad, compartir y exportar |
+| smoke31.mjs | lo que ves ahora frente a lo que ya habías visto: Descubrir sin fecha, cambiar cuándo la viste, repaso de las antiguas, Vistas en dos grupos, Stats y racha |
 
-**Fallo intermitente conocido (smoke11, «sigue cerrada tras recargar»):** de vez en
-cuando (≈1 de cada 10) el Chromium de pruebas pierde escrituras de localStorage al
-recargar una página `file://`: tras `page.reload()` vuelve la cuota y la videoteca
-del principio. Pasa igual en versiones anteriores al botón «atrás» (comprobado con la
-1.4 el 2026-12-20), así que es del entorno de pruebas, no de la app. Si falla solo
-eso, repítelo. (También se ha visto una vez en smoke25, «al reabrir, ni bienvenida…».)
+**Los tests abren la app por http (`server.mjs`), no como `file://`.** Durante meses
+smoke11, 25, 28 y 29 fallaron al azar tras `page.reload()` (volvía la videoteca del
+principio): si un `addInitScript` toca localStorage, Chromium pierde lo guardado al
+recargar una página `file://` ~1 de cada 5 veces (36 de 180; 0 de 180 por http). En el
+móvil la app se sirve por http(s), así que nunca fue un fallo de la app.

@@ -1,3 +1,4 @@
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
@@ -6,7 +7,7 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 
-await page.goto("file://" + process.cwd() + "/dist/index.html?demo");
+await page.goto(PAGE + "?demo");
 await page.waitForTimeout(600);
 await page.screenshot({ path: "shot-home.png" });
 

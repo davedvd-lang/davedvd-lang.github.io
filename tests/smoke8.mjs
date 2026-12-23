@@ -1,3 +1,4 @@
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 import { readFileSync } from "node:fs";
 
@@ -28,7 +29,7 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 const ok = (label, cond) => console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`);
 
-await page.goto("file://" + process.cwd() + "/dist/index.html?demo");
+await page.goto(PAGE + "?demo");
 await page.waitForTimeout(700);
 
 // 1. tarjeta v2: sigue descargándose bien
@@ -111,7 +112,10 @@ await page.waitForTimeout(900);
 ok("deck con trending de TMDB (Heat)", (await page.getByRole("dialog").getByText("Heat").count()) > 0);
 await page.getByRole("button", { name: "Marcar como vista" }).click();
 await page.waitForTimeout(800);
-ok("swipe derecha: «Heat» vista", (await page.getByText(/«Heat» en «Vista»/).count()) > 0);
+// el aviso con las estrellas tiene que VERSE los 7 s que dura (antes, invisible a los 2,2)
+await page.waitForTimeout(3500);
+ok("a los 4 s el aviso para puntuar sigue visible", (await page.evaluate(() => getComputedStyle(document.querySelector(".animate-toast")).opacity)) === "1");
+ok("swipe derecha: «Heat» vista", (await page.getByText(/«Heat» · ya la habías visto/).count()) > 0);
 await page.getByRole("button", { name: "Cerrar Descubrir" }).click();
 await page.waitForTimeout(300);
 await page.getByRole("button", { name: "Pelis" }).click();

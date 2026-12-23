@@ -1,3 +1,4 @@
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 import { readFileSync } from "node:fs";
 
@@ -23,7 +24,7 @@ const page = await ctx.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 const ok = (label, cond) => console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`);
-const URL = "file://" + process.cwd() + "/dist/index.html?demo";
+const URL = PAGE + "?demo";
 
 await page.goto(URL);
 await page.waitForTimeout(700);

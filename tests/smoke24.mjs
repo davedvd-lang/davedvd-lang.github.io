@@ -7,6 +7,7 @@
 //    reintenta: antes fallaba en silencio y lo añadido se perdía al reabrir.
 // 3. Web/PWA: el service worker guarda como mucho 400 carátulas (antes, sin tope)
 //    y borra la caché antigua «butaca-v1».
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 import http from "node:http";
 import { readFileSync, existsSync } from "node:fs";
@@ -16,7 +17,7 @@ const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
   "base64"
 );
-const FILE_URL = "file://" + process.cwd() + "/dist/index.html";
+const FILE_URL = PAGE;
 const DAY = 864e5;
 const poster = { from: "#3b4863", to: "#0b0e16", emoji: "🎬" };
 

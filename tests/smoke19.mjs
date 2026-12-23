@@ -1,5 +1,6 @@
 // Atribución de marca: logo de TMDB (además del descargo de texto) en Stats,
 // enlazado a themoviedb.org; y JustWatch como enlace en el bloque «En streaming».
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 
 const PNG_POSTER = Buffer.from(
@@ -33,7 +34,7 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 const ok = (label, cond) => console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`);
 
-await page.goto("file://" + process.cwd() + "/dist/index.html?demo");
+await page.goto(PAGE + "?demo");
 await page.waitForTimeout(700);
 await page.getByRole("button", { name: "Stats" }).click();
 await page.getByPlaceholder("Pega aquí tu API key…").fill("k");

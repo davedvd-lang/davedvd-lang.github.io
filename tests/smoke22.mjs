@@ -8,6 +8,7 @@
 // En el navegador, @capacitor/filesystem guarda en IndexedDB («Disc» → «FileStorage»),
 // así que activando window.__BUTACA_BACKUP_TEST__ se ejercita la MISMA lógica que en
 // Android, inspeccionando el espejo directamente en IndexedDB.
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 
 const PNG = Buffer.from(
@@ -15,7 +16,7 @@ const PNG = Buffer.from(
   "base64"
 );
 const MIRROR = "/DATA/butaca-backup.json";
-const URL = "file://" + process.cwd() + "/dist/index.html";
+const URL = PAGE;
 const poster = { from: "#3b4863", to: "#0b0e16", emoji: "🎬" };
 const seedLib = [
   { id: 1, type: "movie", title: "El Padrino", year: 1972, genre: "Drama", status: "watched", rating: 5, watchedAt: Date.now(), addedAt: Date.now(), poster },

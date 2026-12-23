@@ -52,13 +52,19 @@ body {
 @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
 .animate-fadein { animation: fadein 0.2s ease-out; }
 
-@keyframes toast {
-  0% { transform: translateY(12px) scale(0.95); opacity: 0; }
-  12% { transform: translateY(0) scale(1); opacity: 1; }
-  88% { transform: translateY(0) scale(1); opacity: 1; }
-  100% { transform: translateY(6px) scale(0.97); opacity: 0; }
+/* Entra y sale rápido, y se ve TODO lo que dura el aviso (--toast-ms, lo pone App).
+   Antes era una sola animación fija de 2,2 s: los de estrellas viven 7 s y se volvían
+   invisibles a los 2,2 — sin tiempo para puntuar y tapando los toques. */
+@keyframes toast-in {
+  from { transform: translateY(12px) scale(0.95); opacity: 0; }
 }
-.animate-toast { animation: toast 2.2s ease-out both; }
+@keyframes toast-out {
+  to { transform: translateY(6px) scale(0.97); opacity: 0; }
+}
+.animate-toast {
+  animation: toast-in 0.26s ease-out backwards,
+    toast-out 0.26s ease-in calc(var(--toast-ms, 2200ms) - 260ms) forwards;
+}
 
 @media (prefers-reduced-motion: reduce) {
   .animate-pop, .animate-sheet, .animate-fadein, .animate-toast { animation: none; }

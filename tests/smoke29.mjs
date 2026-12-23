@@ -4,13 +4,14 @@
 // tiene un capítulo que llega». Notificaciones LOCALES programadas a las 10:00 del día
 // de emisión (sin servidor). Aquí, un plugin simulado (window.__BUTACA_NOTIFY_TEST__)
 // recoge lo que se programaría en Android. Hoy = jue 17 dic 2026, 12:00.
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
   "base64"
 );
-const FILE_URL = "file://" + process.cwd() + "/dist/index.html";
+const FILE_URL = PAGE;
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
 let fallos = 0;
 const ok = (label, cond) => { if (!cond) fallos++; console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`); };
@@ -64,6 +65,10 @@ async function open(ctx) {
   const page = await ctx.newPage();
   await page.clock.setFixedTime(new Date("2026-12-17T12:00:00"));
   await page.goto(FILE_URL);
+  // espera a que la app haya arrancado (vacía): si se escribe mientras monta, su primer
+  // guardado —la videoteca vacía— pisa los datos de prueba
+  await page.getByRole("button", { name: /Entrar a la sala/ }).waitFor();
+  await page.waitForTimeout(200);
   await page.evaluate((lib) => { localStorage.setItem("butaca:lib:v1", JSON.stringify(lib)); localStorage.setItem("butaca:welcome:v1", "1"); }, LIB);
   await page.reload();
   await page.waitForTimeout(600);

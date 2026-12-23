@@ -4,13 +4,14 @@
 // lo nuevo, como la de su antiguo centro multimedia. Series: lo que sale de TUS
 // series, estrenos de la semana (series y temporadas nuevas) y próximamente. Pelis:
 // cines en España, nuevas en plataformas y próximos estrenos. Hoy = jue 17 dic 2026.
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
   "base64"
 );
-const FILE_URL = "file://" + process.cwd() + "/dist/index.html";
+const FILE_URL = PAGE;
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
 let fallos = 0;
 const ok = (label, cond) => { if (!cond) fallos++; console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`); };
@@ -103,6 +104,10 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 await page.clock.setFixedTime(new Date("2026-12-17T12:00:00"));
 await page.goto(FILE_URL);
+// espera a que la app haya arrancado (vacía): si se escribe mientras monta, su primer
+// guardado —la videoteca vacía— pisa los datos de prueba
+await page.getByRole("button", { name: /Entrar a la sala/ }).waitFor();
+await page.waitForTimeout(200);
 await page.evaluate((lib) => { localStorage.setItem("butaca:lib:v1", JSON.stringify(lib)); localStorage.setItem("butaca:welcome:v1", "1");
   // ficha guardada por la 1.9, aún sin plataforma: debe pedirse otra vez, no esperar 20 h
   localStorage.setItem("butaca:airing:v1", JSON.stringify({ 95396: { ts: new Date("2026-12-17T11:00:00").getTime(), ended: false, last: null, next: null } })); }, LIB);

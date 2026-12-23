@@ -1,6 +1,7 @@
 // Estreno en blanco: bienvenida con gracias en el primer arranque, videoteca
 // vacía para usuarios nuevos (sin datos de ejemplo), «Borrar toda la videoteca»
 // con confirmación, y el modo ?demo sigue sembrando para tests/demos.
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
@@ -15,7 +16,7 @@ page.on("dialog", (d) => d.accept());
 const ok = (label, cond) => console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`);
 
 // 1. primer arranque de verdad (sin ?demo): bienvenida con gracias
-await page.goto("file://" + process.cwd() + "/dist/index.html");
+await page.goto(PAGE);
 await page.waitForTimeout(700);
 ok("bienvenida con gracias", (await page.getByText(/Gracias por hacerle/).count()) > 0);
 ok("con la promesa de privacidad", (await page.getByText(/solo en tu dispositivo/).count()) > 0);
@@ -64,7 +65,7 @@ const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 } })
 await ctx2.route("**/image.tmdb.org/**", (r) => r.abort());
 await ctx2.route(/(tvmaze|itunes\.apple|themoviedb)/, (r) => r.abort());
 const page2 = await ctx2.newPage();
-await page2.goto("file://" + process.cwd() + "/dist/index.html?demo");
+await page2.goto(PAGE + "?demo");
 await page2.waitForTimeout(700);
 ok("?demo siembra la videoteca de ejemplo", (await page2.getByText("Severance").count()) > 0);
 ok("?demo sin pantalla de bienvenida", (await page2.getByText(/Gracias por hacerle/).count()) === 0);

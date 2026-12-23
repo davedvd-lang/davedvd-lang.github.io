@@ -114,11 +114,34 @@ const releaseTs = (it) => {
   return it.year ? Date.UTC(it.year, 0, 1) : 0;
 };
 
+/* Cuándo la viste. Hay dos clases de «vista»: la que ves ahora (con fecha) y la que ya
+   habías visto antes de apuntarla — al decir «vista» en Descubrir o en los primeros
+   pasos. Esas son `past` (o no tienen fecha) y no cuentan como de este año.
+   `dated`: la fecha es buena (sin él, puede ser solo el día en que la apuntaste). */
+const seenAt = (i) => (i.past ? 0 : i.watchedAt || 0);
+
+/** «23 dic» si es de este año; «dic 2025» si no. */
+function seenShort(i) {
+  const d = new Date(seenAt(i));
+  const opts = d.getFullYear() === new Date().getFullYear() ? { day: "numeric", month: "short" } : { month: "short", year: "numeric" };
+  return d.toLocaleDateString("es-ES", opts).replace(".", "");
+}
+
+/** Vistas dudosas: se apuntaron ya vistas (fecha = el instante de añadirlas), de cuando
+    Descubrir les ponía la de ese día. `past`: apuesta para preseleccionar — si alrededor
+    se añadió algo más, era una tanda de Descubrir y no la peli que acababas de ver. */
+function doubtfulSeen(lib) {
+  return lib
+    .filter((i) => i.status === "watched" && seenAt(i) && !i.dated && Math.abs(i.watchedAt - (i.addedAt || 0)) < 5000)
+    .map((item) => ({ item, past: lib.some((o) => o !== item && Math.abs((o.addedAt || 0) - item.addedAt) < 3 * 60e3) }))
+    .sort((a, b) => b.item.addedAt - a.item.addedAt);
+}
+
 /** Orden por estrellas: dir -1 = mejores primero, 1 = peores primero. */
 const byRating = (dir) => (a, b) =>
   (b.rating ? 1 : 0) - (a.rating ? 1 : 0)
   || dir * ((a.rating || 0) - (b.rating || 0))
-  || (b.watchedAt || b.addedAt || 0) - (a.watchedAt || a.addedAt || 0);
+  || (seenAt(b) || b.addedAt || 0) - (seenAt(a) || a.addedAt || 0);
 
 const SORTS = {
   added: { label: "Reciente", icon: History, fn: (a, b) => (b.addedAt || 0) - (a.addedAt || 0) },
@@ -155,8 +178,10 @@ const dayStr = (d = new Date()) =>
 function streakOf(activity) {
   const d = new Date();
   let n = 0;
-  if (!activity[dayStr(d)]) d.setDate(d.getDate() - 1);
-  while (activity[dayStr(d)]) { n++; d.setDate(d.getDate() - 1); }
+  // un 0 también es un día con Butaca: marcaste en Descubrir cosas ya vistas
+  const active = () => activity[dayStr(d)] !== undefined;
+  if (!active()) d.setDate(d.getDate() - 1);
+  while (active()) { n++; d.setDate(d.getDate() - 1); }
   return n;
 }
 
@@ -496,7 +521,8 @@ function TonightRow({ item, onStart, onOpen }) {
 function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, onPaused, onSurprise, onDiscover, onQuickStart, onNews }) {
   const watching = lib.filter((i) => i.status === "watching");
   const watchlist = lib.filter((i) => i.status === "watchlist");
-  const watched = lib.filter((i) => i.status === "watched");
+  // las que has visto de verdad, por cuándo las viste (no por cuándo las apuntaste)
+  const watched = lib.filter((i) => i.status === "watched" && seenAt(i)).sort((a, b) => seenAt(b) - seenAt(a));
   const paused = lib.filter((i) => i.status === "paused");
   const hour = new Date().getHours();
   // de madrugada nada de «buenos días»: a la 1 AM lo que hay es sesión golfa
@@ -668,6 +694,11 @@ function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResu
     .filter((i) => starF === "all" || (starF === "none" ? !i.rating : i.rating === starF))
     .sort(SORTS[sortKey].fn);
   const isSeries = type === "series";
+  // en Vistas, por reciente: primero las que has visto (por fecha) y luego las «de antes»
+  const split = tab === "watched" && sortKey === "added";
+  const recent = split ? shown.filter(seenAt).sort((a, b) => seenAt(b) - seenAt(a)) : shown;
+  const before = split ? shown.filter((i) => !seenAt(i)) : [];
+  const groups = [{ list: recent }, { title: recent.length ? "De antes" : "", list: before }].filter((g) => g.list.length);
 
   return (
     <div className="px-5 pb-6 pt-[max(env(safe-area-inset-top),24px)]">
@@ -751,8 +782,16 @@ function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResu
             : <>Nada por aquí todavía. Añade títulos con el botón <span className="font-bold text-brass">+</span></>}
         </div>
       ) : (
+        groups.map((g) => (
+        <section key={g.title || "all"} aria-label={g.title || undefined}>
+        {g.title && (
+          <div className="mt-7 flex items-baseline justify-between">
+            <h2 className="text-base font-bold text-snow">{g.title}</h2>
+            <span className="text-[11px] text-fog/60">ya las habías visto · {g.list.length}</span>
+          </div>
+        )}
         <div className="mt-4 grid grid-cols-3 gap-3">
-          {shown.map((it) => {
+          {g.list.map((it) => {
             const prog = isSeries ? seriesProgress(it) : null;
             const left = lastSeenLabel(it);
             return (
@@ -790,7 +829,8 @@ function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResu
                   </div>
                   <p className="mt-1.5 truncate text-xs font-bold text-snow">{it.title}</p>
                   <p className="truncate text-[10px] text-fog">
-                    {it.year}{it.type === "movie" && sort === "duration" ? ` · ${it.runtime} min` : ""}
+                    {it.year}{it.type === "movie" && sort === "duration" ? ` · ${it.runtime} min`
+                      : tab === "watched" && seenAt(it) ? ` · vista ${seenShort(it)}` : ""}
                   </p>
                 </button>
                 {tab === "watched" && it.rating ? (
@@ -818,12 +858,53 @@ function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResu
             );
           })}
         </div>
+        </section>
+        ))
       )}
     </div>
   );
 }
 
 /* ---------- ficha (bottom sheet) ---------- */
+
+/* «Vista el 23 de diciembre de 2026 · Cambiar»: hoy, hace tiempo u otra fecha. */
+function SeenRow({ item, onSeen }) {
+  const [edit, setEdit] = useState(false);
+  const at = seenAt(item);
+  const pick = (when) => { onSeen(item, when); setEdit(false); };
+  const chip = "rounded-full bg-white/5 px-3 py-1.5 text-xs font-bold text-snow ring-1 ring-line active:scale-95";
+  return (
+    <div className="rounded-2xl bg-panel2 p-4 ring-1 ring-line">
+      <div className="flex items-center justify-between gap-3">
+        <p className="flex items-center gap-1.5 text-sm font-semibold text-snow">
+          <CalendarDays size={14} className="shrink-0 text-brass" />
+          {at ? `Vista el ${new Date(at).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })}` : "Vista hace tiempo"}
+        </p>
+        <button onClick={() => setEdit(!edit)} aria-label="Cambiar cuándo la viste" className="shrink-0 text-xs font-bold text-brass">
+          {edit ? "Cerrar" : "Cambiar"}
+        </button>
+      </div>
+      {edit && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button onClick={() => pick("now")} className={chip}>Hoy</button>
+          <button onClick={() => pick("past")} className={chip}>Hace tiempo</button>
+          <input
+            type="date"
+            aria-label="Otra fecha"
+            max={dayStr()}
+            defaultValue={at ? dayStr(new Date(at)) : ""}
+            // al mediodía: así ningún cambio de hora la mueve de día
+            onChange={(e) => {
+              const [y, m, d] = e.target.value.split("-").map(Number);
+              if (y > 1900 && e.target.value <= dayStr()) onSeen(item, new Date(y, m - 1, d, 12).getTime());
+            }}
+            className={`${chip} [color-scheme:dark]`}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
 
 /* Opiniones en la ficha: reseñas en español de usuarios de TMDB (llegan con los
    extras, ver fetchExtras) y, siempre, el salto a FilmAffinity, que es donde más
@@ -878,7 +959,7 @@ const SCOPE_TEXT = {
   none: "Sin avisos de esta serie",
 };
 
-function DetailSheet({ item, preview = false, alerts, extras, update, onApplyUpdate, onNote, onShare, onClose, onSetStatus, onSetEpisode, onEpisodeDate, onAdvance, onRate, onRewatch, onRemove }) {
+function DetailSheet({ item, preview = false, alerts, extras, update, onApplyUpdate, onNote, onShare, onClose, onSetStatus, onSetEpisode, onEpisodeDate, onAdvance, onRate, onSeen, onRewatch, onRemove }) {
   const isSeries = item.type === "series";
   const prog = isSeries ? seriesProgress(item) : null;
   const left = lastSeenLabel(item);
@@ -1078,6 +1159,8 @@ function DetailSheet({ item, preview = false, alerts, extras, update, onApplyUpd
               <Stars value={item.rating || 0} onChange={(n) => onRate(item, n)} />
             </div>
           )}
+
+          {item.status === "watched" && onSeen && <SeenRow item={item} onSeen={onSeen} />}
 
           {item.status === "watched" && (
             <div className="flex items-center justify-between gap-3 rounded-2xl bg-panel2 p-4 ring-1 ring-line">
@@ -1878,7 +1961,62 @@ function BackupStatus() {
   );
 }
 
-function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImport, alerts }) {
+/* Repaso de las vistas dudosas (ver doubtfulSeen). Viene preseleccionado; no cambia
+   nada hasta «Guardar», y al marcarlas «de antes» se conserva la fecha original. */
+function SeenReview({ lib, onSave, onClose }) {
+  useBackLayer(true, onClose);
+  const [list] = useState(() => doubtfulSeen(lib));
+  const [past, setPast] = useState(() => new Set(list.filter((d) => d.past).map((d) => d.item.id)));
+  const toggle = (id) => setPast((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  return (
+    <div className="fixed inset-0 z-40 flex flex-col bg-ink" role="dialog" aria-modal="true" aria-label="Repasar vistas">
+      <header className="px-5 pt-[max(env(safe-area-inset-top),24px)]">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-xl font-extrabold tracking-tight text-snow">¿Cuándo las viste?</h2>
+          <button onClick={onClose} className="flex h-9 w-9 items-center justify-center rounded-full bg-white/5 text-snow active:scale-90" aria-label="Cerrar repaso">
+            <X size={18} />
+          </button>
+        </div>
+        <p className="mt-1.5 text-xs leading-relaxed text-fog">
+          Las que marcaste seguidas en Descubrir ya están como <span className="font-semibold text-snow">de antes</span>.
+          Toca las que sí viste el día que las apuntaste (o al revés).
+        </p>
+      </header>
+      <div className="mt-3 min-h-0 flex-1 overflow-y-auto px-5 pb-4">
+        <div className="grid grid-cols-3 gap-2.5">
+          {list.map(({ item }) => {
+            const old = past.has(item.id);
+            return (
+              <button
+                key={item.id}
+                onClick={() => toggle(item.id)}
+                aria-pressed={!old}
+                aria-label={`${item.title} — ${old ? "de antes" : `vista ${seenShort(item)}`}`}
+                className={`relative overflow-hidden rounded-xl text-left ring-1 transition-transform active:scale-95 ${old ? "ring-line" : "ring-2 ring-mint"}`}
+              >
+                <Poster item={item} className={`aspect-[2/3] w-full ${old ? "opacity-45" : ""}`} emojiClass="text-3xl" />
+                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent px-1.5 pb-1.5 pt-6">
+                  <span className="block truncate text-[10px] font-semibold text-snow">{item.title}</span>
+                  <span className={`text-[10px] font-bold ${old ? "text-fog" : "text-mint"}`}>{old ? "De antes" : `✓ ${seenShort(item)}`}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="border-t border-line bg-ink/95 px-5 pb-[max(env(safe-area-inset-bottom),14px)] pt-3">
+        <button
+          onClick={() => onSave(list.map((d) => d.item.id), past)}
+          className="w-full rounded-full bg-brass py-3.5 text-sm font-bold text-ink shadow-lg shadow-brass/25 transition-transform active:scale-95"
+        >
+          Guardar · {past.size} de antes, {list.length - past.size} con fecha
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImport, onReview, alerts }) {
   const [draft, setDraft] = useState(tmdbKey);
   const [editKey, setEditKey] = useState(!tmdbKey); // con clave puesta, el bloque se pliega
   // Con clave integrada en el build no hay nada que configurar: se oculta todo el bloque.
@@ -1889,13 +2027,17 @@ function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImp
   const fileRef = useRef(null);
   const streak = streakOf(activity);
   const year = new Date().getFullYear();
-  const thisYear = lib.filter((i) => i.watchedAt && new Date(i.watchedAt).getFullYear() === year).length;
+  const thisYear = lib.filter((i) => seenAt(i) && new Date(seenAt(i)).getFullYear() === year).length;
+  const doubtful = useMemo(() => doubtfulSeen(lib), [lib]);
   const rated = lib.filter((i) => i.rating);
   const avg = rated.length ? (rated.reduce((n, i) => n + i.rating, 0) / rated.length).toFixed(1) : null;
-  const recordDay = Math.max(0, ...Object.values(activity));
+  // las que al repasar resultaron ser «de antes» contaron el día que las apuntaste: fuera
+  const early = {};
+  for (const i of lib) if (i.past && i.watchedAt) { const d = dayStr(new Date(i.watchedAt)); early[d] = (early[d] || 0) + 1; }
+  const recordDay = Math.max(0, ...Object.entries(activity).map(([d, n]) => n - (early[d] || 0)));
   const podium = [...lib]
     .filter((i) => i.status === "watched" && i.rating)
-    .sort((a, b) => b.rating - a.rating || (b.rewatches || 0) - (a.rewatches || 0) || (b.watchedAt || 0) - (a.watchedAt || 0))
+    .sort((a, b) => b.rating - a.rating || (b.rewatches || 0) - (a.rewatches || 0) || seenAt(b) - seenAt(a))
     .slice(0, 3);
   const movies = lib.filter((i) => i.type === "movie");
   const series = lib.filter((i) => i.type === "series");
@@ -2016,6 +2158,23 @@ function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImp
           This product uses the TMDB API but is not endorsed or certified by TMDB.
         </p>
       </div>
+
+      {doubtful.length > 0 && (
+        <button
+          onClick={onReview}
+          className="mt-3 flex w-full items-center gap-3 rounded-3xl bg-brass/10 p-4 text-left ring-1 ring-brass/25 transition-transform active:scale-[.98]"
+        >
+          <CalendarDays size={18} className="shrink-0 text-brass" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-bold text-snow">¿Cuándo las viste?</span>
+            <span className="mt-0.5 block text-xs leading-relaxed text-fog">
+              {doubtful.length === 1 ? "1 título cuenta como visto" : `${doubtful.length} títulos cuentan como vistos`} el día que
+              lo{doubtful.length === 1 ? "" : "s"} apuntaste, aunque quizá fuera hace años. Repásalos y Stats dirá la verdad.
+            </span>
+          </span>
+          <span className="shrink-0 rounded-full bg-brass px-3 py-1.5 text-xs font-bold text-ink">Repasar</span>
+        </button>
+      )}
 
       {alerts && (
         <div className="mt-3 flex items-center gap-3 rounded-3xl bg-panel p-4 ring-1 ring-line">
@@ -2159,6 +2318,7 @@ export default function App() {
   const [quickStart, setQuickStart] = useState(false); // primeros pasos: «¿Qué has visto ya?»
   const [newsOpen, setNewsOpen] = useState(false);     // Novedades: estrenos de series y pelis
   const [alertsOn, setAlertsOn] = useState(alertsEnabled); // avisos de capítulos (Android)
+  const [reviewOpen, setReviewOpen] = useState(false); // repaso de vistas dudosas
   const [deckQuota, setDeckQuota] = useState(loadDeckQuota); // {start, count} de la tanda (cierre 12 h)
   const deckLoading = useRef(false);
   const [deckBusy, setDeckBusy] = useState(false);  // el ref no repinta: esto sí da señal visible
@@ -2175,12 +2335,25 @@ export default function App() {
     });
   };
 
-  /* inverso de logActivity: al deshacer, la racha no debe quedarse el punto */
-  const unlogActivity = (n = 1) => {
+  /* día con Butaca aunque no hayas visto nada hoy (vistas «de antes» en Descubrir): la
+     racha sigue, pero no suma al récord */
+  const touchDay = () => {
+    setActivity((a) => {
+      if (a[dayStr()] !== undefined) return a;
+      const next = { ...a, [dayStr()]: 0 };
+      saveImportant(ACT_KEY, next);
+      return next;
+    });
+  };
+
+  /* inverso de logActivity (n = 0: de touchDay): al deshacer, la racha no debe quedarse
+     el punto — salvo que hoy hayas apuntado algo más que `exceptId` */
+  const unlogActivity = (n = 1, exceptId = null) => {
+    const more = libRef.current.some((i) => i.id !== exceptId && i.status === "watched" && dayStr(new Date(i.addedAt || 0)) === dayStr());
     setActivity((a) => {
       const left = Math.max(0, (a[dayStr()] || 0) - n);
       const next = { ...a };
-      if (left) next[dayStr()] = left; else delete next[dayStr()];
+      if (left || more) next[dayStr()] = left; else delete next[dayStr()];
       saveImportant(ACT_KEY, next);
       return next;
     });
@@ -2227,7 +2400,7 @@ export default function App() {
 
   const say = (msg, ms = 2200) => {
     clearTimeout(toastTimer.current);
-    setToast({ msg, key: Date.now() });
+    setToast({ msg, ms, key: Date.now() });
     toastTimer.current = setTimeout(() => setToast(null), ms);
   };
 
@@ -2287,10 +2460,11 @@ export default function App() {
   }, []);
 
   /* toast con estrellas: al terminar algo, puntúalo ahí mismo sin abrir la ficha */
-  const sayRate = (msg, id) => {
+  const sayRate = (msg, id, past = false) => {
     clearTimeout(toastTimer.current);
-    setToast({ msg, key: Date.now(), rateId: id });
-    toastTimer.current = setTimeout(() => setToast(null), 7000);
+    const ms = 7000; // tiempo de sobra para puntuar
+    setToast({ msg, ms, key: Date.now(), rateId: id, past });
+    toastTimer.current = setTimeout(() => setToast(null), ms);
   };
 
   const patch = (id, fn) => setLib((L) => L.map((i) => (i.id === id ? fn(i) : i)));
@@ -2299,10 +2473,31 @@ export default function App() {
   const finish = (i) => ({
     ...i,
     status: "watched",
-    watchedAt: Date.now(),
+    watchedAt: Date.now(), dated: true, past: undefined,
     rewatches: i.rewatching ? (i.rewatches || 0) + 1 : i.rewatches,
     rewatching: undefined,
   });
+
+  /* cambia cuándo la viste: "now", "past" (hace tiempo) o una fecha (ms) */
+  const setSeen = (id, when) => {
+    const item = libRef.current.find((i) => i.id === id);
+    if (!item) return;
+    const isToday = (ts) => !!ts && dayStr(new Date(ts)) === dayStr();
+    const at = when === "now" ? Date.now() : when === "past" ? 0 : when;
+    if (isToday(seenAt(item)) && !isToday(at)) unlogActivity(1);
+    if (!isToday(seenAt(item)) && isToday(at)) logActivity(1);
+    patch(id, (i) => (at
+      ? { ...i, watchedAt: at, dated: true, past: undefined }
+      : { ...i, watchedAt: undefined, dated: undefined, past: true }));
+  };
+
+  /* repaso de vistas dudosas: las «de antes» conservan su fecha por si acaso */
+  const saveReview = (ids, past) => {
+    const all = new Set(ids);
+    setLib((L) => L.map((i) => (!all.has(i.id) ? i : past.has(i.id) ? { ...i, past: true } : { ...i, dated: true })));
+    setReviewOpen(false);
+    say(`🗂️ Listo: ${past.size} de antes y ${ids.length - past.size} con su fecha`, 3500);
+  };
 
   /* +1 capítulo (o terminar película) — la acción de un solo toque */
   const advance = (item) => {
@@ -2347,7 +2542,7 @@ export default function App() {
   const rewatch = (item) => {
     if (item.type === "movie") {
       logActivity(1);
-      patch(item.id, (i) => ({ ...i, rewatches: (i.rewatches || 0) + 1, watchedAt: Date.now() }));
+      patch(item.id, (i) => ({ ...i, rewatches: (i.rewatches || 0) + 1, watchedAt: Date.now(), dated: true, past: undefined }));
       say(`🔁 «${item.title}» vista otra vez`);
       return;
     }
@@ -2362,6 +2557,10 @@ export default function App() {
   };
 
   const setStatus = (item, status) => {
+    if (status === "watched") {
+      if (item.status === "watched") return; // ya lo estaba: que no le cambie la fecha
+      logActivity(1);
+    }
     patch(item.id, (i) => {
       // marcar como vista completa todos los capítulos (y cierra el revisionado si lo había)
       if (status === "watched") {
@@ -2410,7 +2609,8 @@ export default function App() {
     );
   };
 
-  const addFromCatalog = async (c, status) => {
+  /* `past`: ya la habías visto (Descubrir) — sin fecha y sin contar como vista hoy */
+  const addFromCatalog = async (c, status, { past = false } = {}) => {
     let item = c;
     if (c.tmdbId) {
       // resultado online: traer temporadas/duración reales antes de guardar
@@ -2423,14 +2623,14 @@ export default function App() {
     if (status === "watched") {
       entry = {
         ...entry,
-        watchedAt: Date.now(),
+        ...(past ? { past: true } : { watchedAt: Date.now(), dated: true }),
         seasons: entry.seasons ? entry.seasons.map((s) => ({ ...s, watched: s.eps })) : entry.seasons,
       };
-      logActivity(1);
+      if (past) touchDay(); else logActivity(1);
     }
     setLib((L) => [entry, ...L]);
     if (status === "skipped") say(`🥢 «${entry.title}»: ni con un palo`);
-    else if (status === "watched") sayRate(`＋ «${entry.title}» en «Vista»`, entry.id);
+    else if (status === "watched") sayRate(past ? `✓ «${entry.title}» · ya la habías visto` : `＋ «${entry.title}» en «Vista»`, entry.id, past);
     else say(`＋ «${entry.title}» en «${STATUS[status].single}»`);
     return entry; // lo devuelve para que «deshacer» sepa esperar a que esté guardado
   };
@@ -2449,20 +2649,25 @@ export default function App() {
 
   /* primera acción dentro de la preview ⇒ se guarda en la videoteca con esa acción hecha */
   const adopt = (c, status, mutate) => {
+    const fromDeck = !!deck && deck.cards.some((d) => sameItem(d, c)); // Descubrir: es de antes
     let item = { ...c, id: ++nextId, status, addedAt: Date.now(), poster: { ...c.poster } };
     if (mutate) item = mutate(item);
     if (item.status === "watched") {
       // adoptada como ya vista: temporadas completas y fecha de visionado
       item = {
         ...item,
-        watchedAt: Date.now(),
+        ...(fromDeck ? { past: true } : { watchedAt: Date.now(), dated: true }),
         seasons: item.seasons ? item.seasons.map((s) => ({ ...s, watched: s.eps })) : item.seasons,
       };
-      logActivity(1);
+    }
+    // para hoy cuenta UNA cosa, la que acabas de ver: si dices que vas por el T3·E5, los
+    // capítulos anteriores no son de hoy
+    if (item.status === "watched" || lastSeenLabel(item)) {
+      if (fromDeck) touchDay(); else logActivity(1);
     }
     setLib((L) => [item, ...L]);
     // si venía del deck de Descubrir, su carta ya está decidida: fuera (y gasta turno)
-    if (deck && deck.cards.some((c) => sameItem(c, item))) spendDeckTurn();
+    if (fromDeck) spendDeckTurn();
     decided.current.add(itemKey(item));
     setDeck((d) => d && { ...d, cards: d.cards.filter((c) => !sameItem(c, item)) });
     setPreview(null);
@@ -2478,9 +2683,7 @@ export default function App() {
   const adoptEpisode = (c, seasonIdx, ep) => {
     adopt(c, "watching", (item) => {
       const next = withLastEpisode(item, seasonIdx, ep);
-      logActivity(next.seasons.reduce((n, s) => n + s.watched, 0));
-      const done = next.seasons.every((s) => s.watched === s.eps);
-      return done ? { ...next, status: "watched", watchedAt: Date.now() } : next;
+      return next.seasons.every((s) => s.watched === s.eps) ? { ...next, status: "watched" } : next;
     });
   };
 
@@ -2682,8 +2885,9 @@ export default function App() {
     setToast(null); // el toast de estrellas apuntaba a lo que estamos quitando
     if (a.dir !== "down") {
       try { await a.pending; } catch { /* si falló al guardar, nada que quitar */ }
+      const saved = libRef.current.find((i) => sameItem(i, a.card));
       setLib((L) => L.filter((i) => !sameItem(i, a.card)));
-      if (SWIPE[a.dir].status === "watched") unlogActivity(1);
+      if (saved?.status === "watched") unlogActivity(seenAt(saved) ? 1 : 0, saved.id);
     }
     say(`↩️ «${a.card.title}» vuelve al mazo`);
   };
@@ -2699,7 +2903,7 @@ export default function App() {
     } else {
       // siempre por addFromCatalog: hidrata TMDB (temporadas/duración) y normaliza
       // el título antes de guardarlo — una serie sin `seasons` rompería el render
-      pending = addFromCatalog(card, SWIPE[dir].status);
+      pending = addFromCatalog(card, SWIPE[dir].status, { past: true });
     }
     setLastDeck({ card, dir, pending }); // por si te has equivocado de botón
     setDeck((d) => d && { ...d, cards: d.cards.filter((c) => c !== card) });
@@ -2791,7 +2995,7 @@ export default function App() {
         )}
         {tab === "stats" && (
           <StatsView lib={lib} activity={activity} tmdbKey={tmdbKey} onSaveKey={saveKey} onReset={resetData}
-            onExport={exportData} onImport={importData} alerts={tmdbKey ? alerts : null} />
+            onExport={exportData} onImport={importData} onReview={() => setReviewOpen(true)} alerts={tmdbKey ? alerts : null} />
         )}
       </main>
 
@@ -2806,6 +3010,9 @@ export default function App() {
           busy={deckBusy} canUndo={!!lastDeck} onUndo={undoDeckDecision}
           reopenIn={Math.max(1, Math.ceil((deckQuota.start + DECK_WINDOW_MS - Date.now()) / 36e5))}
           onDecide={deckDecide} onInfo={openFromSearch} onLoadMore={() => deckMore()} onClose={() => setDeck(null)} />
+      )}
+      {reviewOpen && (
+        <SeenReview lib={lib} onClose={() => setReviewOpen(false)} onSave={saveReview} />
       )}
       {newsOpen && (
         <NewsView lib={lib} tmdbKey={tmdbKey} alerts={alerts} onOpen={openFromSearch} onClose={() => setNewsOpen(false)} />
@@ -2825,6 +3032,10 @@ export default function App() {
           onEpisodeDate={showEpisodeDate}
           onAdvance={advance}
           onRate={(it, n) => patch(it.id, (i) => ({ ...i, rating: n }))}
+          onSeen={(it, when) => {
+            setSeen(it.id, when);
+            say(when === "past" ? "🗂️ Apuntada como de antes" : "📅 Fecha cambiada");
+          }}
           onRewatch={rewatch}
           onRemove={remove}
         />
@@ -2862,7 +3073,7 @@ export default function App() {
       )}
 
       {toast && (
-        <div key={toast.key} className={`animate-toast fixed inset-x-0 bottom-24 z-50 flex justify-center px-6 ${toast.rateId ? "" : "pointer-events-none"}`}>
+        <div key={toast.key} style={{ "--toast-ms": `${toast.ms}ms` }} className={`animate-toast fixed inset-x-0 bottom-24 z-50 flex justify-center px-6 ${toast.rateId ? "" : "pointer-events-none"}`}>
           <div className="flex flex-col items-center gap-2 rounded-3xl bg-panel2 px-4 py-2.5 text-sm font-semibold text-snow shadow-2xl shadow-black/50 ring-1 ring-brass/30">
             <p>{toast.msg}</p>
             {toast.rateId && (
@@ -2873,6 +3084,18 @@ export default function App() {
                   say(`${"★".repeat(n)} ¡Apuntada!`);
                 }}
               />
+            )}
+            {toast.past && (
+              <button
+                onClick={() => {
+                  const it = libRef.current.find((i) => i.id === toast.rateId);
+                  setSeen(toast.rateId, "now");
+                  if (it) sayRate(`✓ «${it.title}» · vista hoy`, it.id);
+                }}
+                className="text-xs font-bold text-brass underline-offset-2 active:underline"
+              >
+                ¿La acabas de ver? Ponle fecha de hoy
+              </button>
             )}
           </div>
         </div>

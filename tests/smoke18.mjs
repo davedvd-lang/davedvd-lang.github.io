@@ -1,6 +1,7 @@
 // Fechas de estreno: en pelis, línea de estreno en la ficha (futuro y pasado);
 // en series, toque LARGO sobre un episodio = fecha de emisión (el corto sigue
 // marcando visto).
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 
 const PNG_POSTER = Buffer.from(
@@ -40,7 +41,7 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 const ok = (label, cond) => console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`);
 
-await page.goto("file://" + process.cwd() + "/dist/index.html?demo");
+await page.goto(PAGE + "?demo");
 await page.waitForTimeout(700);
 await page.getByRole("button", { name: "Stats" }).click();
 await page.getByPlaceholder("Pega aquí tu API key…").fill("k");

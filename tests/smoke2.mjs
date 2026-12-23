@@ -1,3 +1,4 @@
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 
 const PNG_1x1 = Buffer.from(
@@ -38,7 +39,7 @@ await ctx.route(/(static\.tvmaze\.com|is1\.mzstatic\.com|image\.tmdb\.org)/, (r)
 const page = await ctx.newPage();
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
-const url = "file://" + process.cwd() + "/dist/index.html?demo";
+const url = PAGE + "?demo";
 
 await page.goto(url);
 await page.waitForTimeout(1500);

@@ -3,10 +3,11 @@
 //
 // Motivo: la 1.8 pasó 29 tests en verde con los avisos rotos en el móvil — el plugin
 // simulado de smoke29 es un objeto normal y no un proxy de Capacitor. Hoy = 17 dic 2026.
+import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 import { installAndroid } from "./android-bridge.mjs";
 
-const URL_ = "file://" + process.cwd() + "/dist/index.html";
+const URL_ = PAGE;
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
 let fallos = 0;
 const ok = (label, cond) => { if (!cond) fallos++; console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`); };
@@ -32,6 +33,10 @@ async function open(opts) {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.clock.setFixedTime(new Date("2026-12-17T12:00:00"));
   await page.goto(URL_);
+  // espera a que la app haya arrancado (vacía): si se escribe mientras monta, su primer
+  // guardado —la videoteca vacía— pisa los datos de prueba
+  await page.getByRole("button", { name: /Entrar a la sala/ }).waitFor();
+  await page.waitForTimeout(200);
   await page.evaluate((lib) => {
     localStorage.setItem("butaca:lib:v1", JSON.stringify(lib));
     localStorage.setItem("butaca:welcome:v1", "1");
@@ -44,6 +49,10 @@ async function open(opts) {
 const nav = (page, name) => page.getByRole("navigation").getByRole("button", { name }).click();
 const sw = (page) => page.getByRole("switch", { name: "Avisos de capítulos" });
 const android = (page) => page.evaluate(() => ({ log: window.__android.log, pending: window.__android.pending, channel: window.__android.channel, minimized: window.__android.minimized }));
+// espera a que la app haya programado `n` avisos en ESTA carga (tiempos fijos fallaban
+// de vez en cuando con la máquina ocupada)
+const programados = (page, n) => page.waitForFunction((n) => window.__android.log.includes("LocalNotifications.schedule") && window.__android.pending.length === n, n, { timeout: 10000 }).catch(() => {});
+const interruptor = (page, v) => page.waitForFunction((v) => document.querySelector('[role=switch][aria-label="Avisos de capítulos"]')?.getAttribute("aria-checked") === v, v, { timeout: 8000 }).catch(() => {});
 const atras = async (page) => { await page.evaluate(() => window.__android.back()); await page.waitForTimeout(450); };
 
 // ─── 1. avisos, de punta a punta ───
@@ -53,7 +62,8 @@ const atras = async (page) => { await page.evaluate(() => window.__android.back(
   await page.getByRole("button", { name: "Abrir Novedades" }).click();
   await page.waitForTimeout(500);
   await page.getByText("¿Te aviso cuando salgan?").click();
-  await page.waitForTimeout(3300);
+  await programados(page, 2);
+  await page.waitForTimeout(200);
   let a = await android(page);
   ok("1. activar pide permiso a Android", a.log.includes("LocalNotifications.requestPermissions"));
   ok(`   y programa ${a.pending.length}: ${a.pending.map((n) => `${n.title} — ${n.body}`).join(" | ")}`, a.pending.length === 2);
@@ -62,7 +72,7 @@ const atras = async (page) => { await page.evaluate(() => window.__android.back(
   ok("   en el canal «Capítulos nuevos»", a.channel?.id === "capitulos" && sev?.channelId === "capitulos");
 
   await page.reload();
-  await page.waitForTimeout(3400);
+  await programados(page, 2);
   a = await android(page);
   ok("   al reabrir la app siguen siendo 2 (se cancelan y reprograman)", a.pending.length === 2 && a.log.includes("LocalNotifications.cancel"));
 
@@ -77,14 +87,14 @@ const atras = async (page) => { await page.evaluate(() => window.__android.back(
   a = await android(page);
   ok("1b. quitar la campana de Severance: su aviso se cancela al momento, el de Fleabag sigue", a.pending.length === 1 && a.pending[0].title === "Fleabag" && (await campana().getAttribute("aria-checked")) === "false");
   await page.reload();
-  await page.waitForTimeout(3400);
+  await programados(page, 1);
   ok("   y no vuelve al reabrir la app", (await android(page)).pending.every((n) => n.title !== "Severance"));
   ok("   queda guardado en la videoteca (entra en la copia y al exportar)", await page.evaluate(() => JSON.parse(localStorage.getItem("butaca:lib:v1")).find((i) => i.title === "Severance").alerts === false));
   await page.getByText("Severance").first().click();
   await page.waitForTimeout(500);
   ok("   su ficha dice «Sin avisos de esta serie»", (await page.getByText("Sin avisos de esta serie").count()) === 1);
   await campana().click();
-  await page.waitForTimeout(3200);
+  await programados(page, 2);
   ok("   encenderla desde la ficha la reprograma", (await android(page)).pending.some((n) => n.title === "Severance") && (await page.getByText("Te aviso de cada capítulo nuevo").count()) === 1);
   await page.screenshot({ path: "shot30-ficha.png" });
   await page.getByRole("button", { name: "Cerrar ficha" }).click();
@@ -112,13 +122,13 @@ const atras = async (page) => { await page.evaluate(() => window.__android.back(
 
   // permiso retirado desde los Ajustes de Android
   await sw(page).click();
-  await page.waitForTimeout(3300);
+  await interruptor(page, "true");
   ok("5. encendidos otra vez", (await sw(page).getAttribute("aria-checked")) === "true");
   await page.evaluate(() => { window.__android.permission = "denied"; });
   await page.reload();
-  await page.waitForTimeout(3400);
+  await page.waitForTimeout(700);
   await nav(page, "Stats");
-  await page.waitForTimeout(300);
+  await interruptor(page, "false");
   ok("   si quitas el permiso en Ajustes, el interruptor no miente: apagado", (await sw(page).getAttribute("aria-checked")) === "false");
   ok("   sin errores (ni «.then() is not implemented»)", errors.length === 0);
   if (errors.length) console.log(errors);
@@ -154,7 +164,7 @@ const atras = async (page) => { await page.evaluate(() => window.__android.back(
   await page.getByText("Severance").first().click();
   await page.waitForTimeout(500);
   await page.getByRole("button", { name: /Compartir tarjeta/ }).click();
-  await page.waitForTimeout(1500);
+  await page.waitForFunction(() => window.__android.shared, null, { timeout: 8000 }).catch(() => {}); // dibujarla tarda según la carga
   const tarjeta = await page.evaluate(() => window.__android.shared);
   ok("8. «Compartir tarjeta» abre el menú de Android con la imagen", /\.png/.test(JSON.stringify(tarjeta || "")));
   await atras(page);
