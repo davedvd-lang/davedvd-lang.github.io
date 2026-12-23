@@ -99,6 +99,28 @@ Novedades o Stats, y entonces Android pide el permiso de notificaciones (Android
 - Canal «Capítulos nuevos» (Ajustes → Apps → Butaca → Notificaciones).
 - Tocar un aviso abre la ficha de esa serie.
 
+## Copia semanal en Google Drive
+
+`src/drive.js` + `GoogleDrivePlugin.java` (desde la 1.15). Archivo visible en el Drive del
+usuario, uno por dispositivo («Butaca · copia de Xiaomi Pad 6.json»), con permiso
+`drive.file`: la app solo ve lo que crea ella. Se guarda al abrir la app si han pasado 7
+días. En el código no hay claves: Google reconoce la app por **paquete + firma**.
+
+**Alta en Google Cloud (una vez; sin esto el permiso falla y la app dice «no está
+disponible en esta versión»)** — https://console.cloud.google.com
+1. Proyecto nuevo «Butaca».
+2. APIs y servicios → Biblioteca → **Google Drive API** → Habilitar.
+3. Google Auth Platform → nombre «Butaca», correo de asistencia, público **Externo**.
+4. Acceso a datos → añadir el permiso `.../auth/drive.file` (Google lo clasifica como no
+   sensible).
+5. Clientes → crear cliente **Android**: paquete `com.davedvd.butaca` y la huella
+   **SHA-1 de la clave de firma de la app** (Play Console → Integridad de la app → Firma de
+   aplicaciones de Play). OJO: la de *firma*, no la de *subida*: Play vuelve a firmar el AAB.
+6. Público → **Publicar aplicación**. En «Prueba» solo entran los correos apuntados a mano
+   y el permiso caduca a los 7 días: la copia semanal pediría permiso cada vez.
+
+Un APK instalado fuera de Play va con otra firma y necesita su propio cliente Android.
+
 ## Copia de seguridad automática (Google)
 
 Desde la versión 1.2 la app deja un espejo de la videoteca en `butaca-backup.json` y

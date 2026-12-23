@@ -8,8 +8,8 @@ import { readFileSync } from "node:fs";
 
 const BRIDGE = readFileSync("node_modules/@capacitor/android/capacitor/src/main/assets/native-bridge.js", "utf8");
 
-export async function installAndroid(ctx, { permission = "prompt", grant = true } = {}) {
-  await ctx.addInitScript(({ permission, grant }) => {
+export async function installAndroid(ctx, { permission = "prompt", grant = true, device = "Móvil" } = {}) {
+  await ctx.addInitScript(({ permission, grant, device }) => {
     // el estado de «Android» sobrevive a recargar la página, como en el móvil
     const load = (k, d) => { try { return JSON.parse(localStorage.getItem(`android:${k}`)) ?? d; } catch { return d; } };
     const save = (k, v) => localStorage.setItem(`android:${k}`, JSON.stringify(v));
@@ -21,6 +21,12 @@ export async function installAndroid(ctx, { permission = "prompt", grant = true 
       get channel() { return load("channel", null); },
       get settingsOpened() { return load("ajustes", 0); }, // veces que se abrió «Alarmas y recordatorios»
       file: (p) => load(`file:${p}`, null),
+      // permiso de Drive: "prompt" (preguntará) | "granted" | "config" (sin alta en Google)
+      get drive() { return load("drive", "prompt"); },
+      set drive(v) { save("drive", v); },
+      driveAnswer: "granted",  // qué toca el usuario en la ventana de Google: granted | cancelled
+      driveAsked: 0,           // veces que se abrió esa ventana
+      driveToken: 1,
       // lo que hace el botón físico: el plugin App avisa a la app con canGoBack
       back() { android.emit("App", "backButton", { canGoBack: history.state?.butaca === "capa" }); },
       emit(plugin, event, data) {
@@ -48,6 +54,19 @@ export async function installAndroid(ctx, { permission = "prompt", grant = true 
         save("pending", [...load("pending", []).filter((n) => !ids.includes(n.id)), ...notifications]);
         return { notifications: ids.map((id) => ({ id })) };
       },
+      // como GoogleDrivePlugin.java
+      "GoogleDrive.authorize": ({ interactive }) => {
+        const no = (code) => { throw Object.assign(new Error(code), { code }); };
+        if (android.drive === "config") no("config");
+        if (android.drive === "prompt") {
+          if (!interactive) return { needsConsent: true };
+          android.driveAsked++;
+          if (android.driveAnswer !== "granted") no("cancelled");
+          android.drive = "granted";
+        }
+        return { token: `llave-${android.driveToken}`, device };
+      },
+      "GoogleDrive.clearToken": () => { android.driveToken++; return {}; },
       "Filesystem.writeFile": ({ path, data }) => { save(`file:${path}`, data); return { uri: `file:///${path}` }; },
       "Filesystem.readFile": ({ path }) => { const d = load(`file:${path}`, null); if (d == null) throw new Error("File does not exist"); return { data: d }; },
     };
@@ -61,11 +80,11 @@ export async function installAndroid(ctx, { permission = "prompt", grant = true 
         if (m.methodName === "addListener") { (android.listeners[`${m.pluginId}:${m.options.eventName}`] ||= []).push(m.callbackId); return; }
         const h = handlers[name];
         if (!h) return reply(call, undefined, false, { message: `${name} sin simular` });
-        try { reply(call, h(m.options || {})); } catch (e) { reply(call, undefined, false, { message: e.message }); }
+        try { reply(call, h(m.options || {})); } catch (e) { reply(call, undefined, false, { message: e.message, code: e.code }); }
       },
     };
     window.Capacitor = { DEBUG: false, isLoggingEnabled: false, Plugins: {} };
-  }, { permission, grant });
+  }, { permission, grant, device });
   await ctx.addInitScript({ content: BRIDGE });
   await ctx.addInitScript(() => {
     const base = [{ name: "addListener" }, { name: "removeListener" }, { name: "removeAllListeners", rtype: "promise" }, { name: "checkPermissions", rtype: "promise" }, { name: "requestPermissions", rtype: "promise" }];
@@ -75,6 +94,7 @@ export async function installAndroid(ctx, { permission = "prompt", grant = true 
       plugin("Filesystem", ["readFile", "writeFile", "deleteFile", "stat"]),
       plugin("LocalNotifications", ["schedule", "cancel", "getPending", "createChannel"]),
       plugin("Share", ["share", "canShare"]),
+      plugin("GoogleDrive", ["authorize", "clearToken"]),
     ];
   });
 }

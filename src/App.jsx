@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownAZ, Ban, Bell, BellOff, CalendarDays, Check, ChevronRight, Clapperboard, Clock3, Dices,
-  Download, Film, Flame, Globe, History, Home, KeyRound, Pause, Play, Plus, Popcorn,
+  CloudDownload, CloudUpload, Download, Film, Flame, Globe, History, Home, KeyRound, Pause, Play, Plus, Popcorn,
   Repeat, RotateCcw, Search, Share2, Sparkles, Star, StickyNote, ThumbsDown, Timer,
   Trash2, Tv, Upload, X,
 } from "lucide-react";
@@ -16,6 +16,7 @@ import { TMDB_LOGO, JUSTWATCH_LOGO } from "./brand.js";
 import { isNative, saveBlob } from "./native.js";
 import { useBackLayer } from "./back.js";
 import { alertScope, alertsEnabled, alertsSupported, alertWorthy, cancelSeriesAlerts, disableAlerts, enableAlerts, onAlertTap, syncAlerts } from "./alerts.js";
+import { disableDrive, driveLate, driveState, driveSupported, enableDrive, keepSaving, listDriveCopies, onDriveState, readDriveCopy, saveIfDue, saveToDrive } from "./drive.js";
 import { backupEnabled, mirrorStatus, onMirrorStatus, scheduleMirror, takeRestoredCount } from "./backup.js";
 
 /** Versión de la app (de android/app/build.gradle, ver build.mjs): Stats la enseña
@@ -268,7 +269,7 @@ function TmdbLogo({ className = "" }) {
 
 const WELCOME_KEY = "butaca:welcome:v1";
 
-function Welcome({ onEnter }) {
+function Welcome({ onEnter, onRecover }) {
   return (
     <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-6 bg-ink px-8 text-center" role="dialog" aria-modal="true">
       <p className="text-6xl" aria-hidden>🍿</p>
@@ -290,6 +291,11 @@ function Welcome({ onEnter }) {
       >
         Entrar a la sala 🎟️
       </button>
+      {onRecover && (
+        <button onClick={onRecover} className="-mt-2 flex items-center gap-1.5 text-sm font-semibold text-fog transition-colors active:text-snow">
+          <CloudDownload size={15} className="text-mint" /> ¿Ya usabas Butaca? Recupera tu copia
+        </button>
+      )}
     </div>
   );
 }
@@ -755,7 +761,7 @@ function TonightRow({ item, onStart, onOpen }) {
   );
 }
 
-function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, onPaused, onSurprise, onDiscover, onQuickStart, onNews, recap }) {
+function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, onPaused, onSurprise, onDiscover, onQuickStart, onNews, recap, drive }) {
   const watching = lib.filter((i) => i.status === "watching");
   const watchlist = lib.filter((i) => i.status === "watchlist");
   // las que has visto de verdad, por cuándo las viste (no por cuándo las apuntaste)
@@ -792,6 +798,12 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
         </section>
       )}
 
+      {drive && (
+        <section className="px-5 empty:hidden">
+          <DriveNudge count={lib.length} onOn={drive.on} onStats={drive.toStats} />
+        </section>
+      )}
+
       <section>
         <div className="mb-3 flex items-baseline justify-between px-5">
           <h2 className="text-lg font-bold text-snow">Sigues viendo</h2>
@@ -813,6 +825,11 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
             <button onClick={onAdd} className="mt-2 block w-full text-xs text-fog">
               o busca un título con <span className="font-bold text-brass">[+]</span>
             </button>
+            {drive && (
+              <button onClick={drive.recover} className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-mint">
+                <CloudDownload size={13} /> Recuperar mi copia de Google Drive
+              </button>
+            )}
           </div>
         ) : lib.length === 0 ? (
           <button onClick={onAdd} className="mx-5 block w-[calc(100%-2.5rem)] rounded-3xl border border-dashed border-brass/40 bg-brass/5 p-6 text-center">
@@ -2176,6 +2193,211 @@ function TabBar({ tab, onTab, onAdd }) {
 
 /* ---------- stats (mini) ---------- */
 
+/** «hoy a las 21:04», «ayer a las 21:04», «el 3 de diciembre» (con año si no es este). */
+function savedWhen(t) {
+  const at = new Date(t);
+  const hhmm = at.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+  const ayer = new Date(); ayer.setDate(ayer.getDate() - 1);
+  if (dayStr(at) === dayStr()) return `hoy a las ${hhmm}`;
+  if (dayStr(at) === dayStr(ayer)) return `ayer a las ${hhmm}`;
+  const year = at.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" };
+  return `el ${at.toLocaleDateString("es-ES", { day: "numeric", month: "long", ...year })}`;
+}
+
+/* ---------- copia semanal en Google Drive (la lógica, en drive.js) ---------- */
+
+const DRIVE_ERRORS = {
+  consent: "Google pide permiso otra vez: toca «Guardar ahora».",
+  cancelled: "No se dio permiso para Drive.",
+  network: "Sin conexión con Google Drive. Se reintentará solo.",
+  full: "Tu Drive está lleno: libera espacio y vuelve a intentarlo.",
+  config: "Google Drive no está disponible en esta versión.",
+  gone: "Esa copia ya no está en tu Drive.",
+  empty: "Aún no hay nada que guardar: añade tu primer título.",
+};
+const driveError = (code) => DRIVE_ERRORS[code] || "Google Drive no ha respondido bien. Prueba más tarde.";
+
+function useDrive() {
+  const [st, setSt] = useState(driveState);
+  useEffect(() => onDriveState(setSt), []);
+  return st;
+}
+
+function DriveBackup({ drive }) {
+  const st = useDrive();
+  const [busy, setBusy] = useState(false);
+  const run = (job) => async () => {
+    if (busy) return;
+    setBusy(true);
+    try { await job(); } finally { setBusy(false); }
+  };
+  return (
+    <div className="mt-3 rounded-2xl bg-mint/10 p-3 ring-1 ring-mint/25">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="flex items-center gap-1.5 text-xs font-bold text-snow">
+            <CloudUpload size={15} className="shrink-0 text-mint" /> Copia semanal en tu Google Drive
+          </p>
+          <p className="mt-1 text-[11px] leading-relaxed text-fog">
+            Cada semana, sola: títulos, notas, capítulos y racha. Se recupera en cualquier móvil o tablet.
+            Butaca solo ve su propio archivo, nada más de tu Drive.
+          </p>
+        </div>
+        <button
+          role="switch"
+          aria-checked={!!st.on}
+          aria-label="Copia semanal en Google Drive"
+          disabled={busy}
+          onClick={run(st.on ? drive.off : drive.on)}
+          className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${st.on ? "bg-brass" : "bg-panel2 ring-1 ring-line"}`}
+        >
+          <span className={`absolute top-1 h-5 w-5 rounded-full bg-snow shadow transition-all ${st.on ? "left-6" : "left-1"}`} />
+        </button>
+      </div>
+      {(busy || st.error || st.lastAt) && (
+        <div className="mt-2 rounded-lg bg-ink/40 px-2.5 py-1.5 text-[11px] font-semibold leading-relaxed" data-testid="drive-status">
+          {busy && <p className="text-fog">Hablando con Google Drive…</p>}
+          {!busy && st.error && <p className="text-red-300">⚠️ {driveError(st.error)}</p>}
+          {!busy && !!st.lastAt && (
+            <p className="flex items-start gap-1.5 text-snow">
+              <Check size={13} className={`mt-0.5 shrink-0 ${st.error ? "text-fog" : "text-mint"}`} />
+              <span>
+                {st.error || !st.on ? "Última copia: " : "Guardada "}{savedWhen(st.lastAt)} · {plural(st.lastCount, "título", "títulos")}
+                {st.email && <span className="block break-all font-normal text-fog">en {st.email}</span>}
+              </span>
+            </p>
+          )}
+        </div>
+      )}
+      <div className="mt-2.5 flex gap-2">
+        {st.on && (
+          <button onClick={run(drive.now)} disabled={busy}
+            className="flex-1 rounded-xl bg-panel2 py-2 text-xs font-bold text-snow ring-1 ring-line transition-transform active:scale-95 disabled:opacity-50">
+            Guardar ahora
+          </button>
+        )}
+        <button onClick={drive.recover} disabled={busy}
+          className="flex-1 rounded-xl bg-panel2 py-2 text-xs font-bold text-snow ring-1 ring-line transition-transform active:scale-95 disabled:opacity-50">
+          Recuperar una copia
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Elegir qué copia de Drive recuperar (cada móvil o tablet guarda la suya). */
+function DriveRestore({ current, onPick, onClose }) {
+  const [copies, setCopies] = useState(null); // null = buscando
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(null);     // id de la que se está bajando
+  const [round, setRound] = useState(0);
+  useBackLayer(true, () => (busy ? false : onClose()));
+  useEffect(() => {
+    let alive = true;
+    setError(null); setCopies(null);
+    listDriveCopies().then((c) => alive && setCopies(c), (e) => alive && setError(e.code || "error"));
+    return () => { alive = false; };
+  }, [round]);
+  const pick = async (c) => {
+    if (busy) return;
+    if (current && !window.confirm(`Ahora tienes ${plural(current, "título", "títulos")} en este dispositivo. ¿Cambiarlos por los ${c.count} de esta copia?`)) return;
+    setBusy(c.id);
+    const code = await onPick(c);
+    setBusy(null);
+    if (code) setError(code);
+  };
+  return (
+    <div className="fixed inset-0 z-[70] flex flex-col bg-ink" role="dialog" aria-modal="true" aria-label="Recuperar una copia">
+      <header className="mx-auto w-full max-w-md px-5 pt-[max(env(safe-area-inset-top),24px)]">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-xl font-extrabold tracking-tight text-snow">Recuperar una copia</h2>
+          <button onClick={onClose} disabled={!!busy} className="flex h-9 w-9 items-center justify-center rounded-full bg-white/5 text-snow active:scale-90" aria-label="Cerrar recuperar">
+            <X size={18} />
+          </button>
+        </div>
+        <p className="mt-1.5 text-xs leading-relaxed text-fog">
+          Las que Butaca ha guardado en tu Google Drive. Elige la cuenta que usabas en el otro dispositivo.
+        </p>
+      </header>
+      <div className="mx-auto mt-4 min-h-0 w-full max-w-md flex-1 space-y-2.5 overflow-y-auto px-5 pb-8">
+        {error ? (
+          <div className="rounded-3xl bg-panel p-5 text-center ring-1 ring-line">
+            <p className="text-sm font-semibold text-snow">{driveError(error)}</p>
+            <button onClick={() => setRound((n) => n + 1)} className="mt-3 rounded-full bg-brass px-5 py-2 text-sm font-bold text-ink transition-transform active:scale-95">Reintentar</button>
+          </div>
+        ) : !copies ? (
+          <p className="py-10 text-center text-sm text-fog">Buscando en tu Drive…</p>
+        ) : copies.length === 0 ? (
+          <div className="rounded-3xl border border-dashed border-line p-6 text-center">
+            <p className="text-sm font-bold text-snow">No hay copias en esta cuenta</p>
+            <p className="mt-1 text-xs leading-relaxed text-fog">
+              En el otro dispositivo, abre Butaca → Stats y enciende «Copia semanal en tu Google Drive». Luego vuelve aquí.
+            </p>
+            <button onClick={() => setRound((n) => n + 1)} className="mt-3 rounded-full bg-panel2 px-5 py-2 text-sm font-bold text-snow ring-1 ring-line transition-transform active:scale-95">Buscar otra vez</button>
+          </div>
+        ) : (
+          <>
+            {copies.map((c) => (
+              <button
+                key={c.id}
+                onClick={() => pick(c)}
+                disabled={!!busy}
+                className="flex w-full items-center justify-between gap-3 rounded-3xl bg-panel p-4 text-left ring-1 ring-line transition-transform active:scale-[.98] disabled:opacity-60"
+              >
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-bold text-snow">{c.name}</span>
+                  <span className="mt-0.5 block text-xs text-fog">{plural(c.count, "título", "títulos")} · {savedWhen(c.at)}</span>
+                </span>
+                <span className="shrink-0 text-xs font-bold text-mint">{busy === c.id ? "Bajando…" : "Recuperar"}</span>
+              </button>
+            ))}
+            <p className="px-1 pt-1 text-[11px] leading-relaxed text-fog">
+              Después, este dispositivo guardará también su propia copia cada semana. Puedes apagarlo en Stats.
+            </p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* En Hoy: una invitación a activarla (una vez) y, si lleva días fallando, un aviso. */
+const DRIVE_ASKED_KEY = "butaca:driveask:v1";
+function DriveNudge({ count, onOn, onStats }) {
+  const st = useDrive();
+  const [asked, setAsked] = useState(() => { try { return !!localStorage.getItem(DRIVE_ASKED_KEY); } catch { return true; } });
+  const [busy, setBusy] = useState(false);
+  const dismiss = () => { try { localStorage.setItem(DRIVE_ASKED_KEY, "1"); } catch { /* nada */ } setAsked(true); };
+  if (driveLate(st)) {
+    return (
+      <button onClick={onStats} className="flex w-full items-center justify-between gap-3 rounded-3xl bg-red-400/10 p-4 text-left ring-1 ring-red-300/30">
+        <span>
+          <span className="block text-sm font-bold text-snow">⚠️ Tu copia en Drive no se está guardando</span>
+          <span className="mt-0.5 block text-xs text-fog">{st.lastAt ? `La última es de ${savedWhen(st.lastAt).replace(/^el /, "")}` : "Aún no se ha guardado ninguna"} · toca para arreglarlo</span>
+        </span>
+        <ChevronRight size={18} className="shrink-0 text-red-300" />
+      </button>
+    );
+  }
+  if (!busy && (st.on || st.lastAt || asked || count < 10)) return null;
+  return (
+    <div className="rounded-3xl bg-panel p-4 ring-1 ring-mint/30">
+      <p className="flex items-center gap-2 text-sm font-bold text-snow"><CloudUpload size={16} className="text-mint" /> Que no se pierda tu videoteca</p>
+      <p className="mt-1 text-xs leading-relaxed text-fog">Guarda una copia cada semana en tu Google Drive. Si cambias o pierdes el móvil, vuelve todo.</p>
+      <div className="mt-3 flex gap-2">
+        <button
+          disabled={busy}
+          onClick={async () => { setBusy(true); try { if (await onOn()) dismiss(); } finally { setBusy(false); } }}
+          className="rounded-full bg-brass px-4 py-2 text-xs font-bold text-ink transition-transform active:scale-95 disabled:opacity-60"
+        >
+          {busy ? "Guardando…" : "Activar"}
+        </button>
+        <button onClick={dismiss} className="rounded-full px-3 py-2 text-xs font-semibold text-fog">Ahora no</button>
+      </div>
+    </div>
+  );
+}
+
 /** «Copia preparada hoy a las 21:04 · 312 títulos»: lo último que Butaca dejó preparado
     para la copia de Google (ver backup.js). Subirla ya es cosa de Android. */
 function BackupStatus() {
@@ -2194,12 +2416,7 @@ function BackupStatus() {
   if (!st.info) {
     return <p className={`${row} text-fog`}>Aún no hay nada que copiar: añade tu primer título.</p>;
   }
-  const at = new Date(st.info.at);
-  const hhmm = at.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
-  const ayer = new Date(); ayer.setDate(ayer.getDate() - 1);
-  const when = dayStr(at) === dayStr() ? `hoy a las ${hhmm}`
-    : dayStr(at) === dayStr(ayer) ? `ayer a las ${hhmm}`
-    : `el ${at.toLocaleDateString("es-ES", { day: "numeric", month: "long" })}`;
+  const when = savedWhen(st.info.at);
   const n = st.info.count;
   return (
     <p className={`${row} text-snow`} data-testid="backup-status">
@@ -2264,7 +2481,7 @@ function SeenReview({ lib, onSave, onClose }) {
   );
 }
 
-function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImport, onReview, recap, alerts }) {
+function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImport, onReview, recap, alerts, drive }) {
   const [draft, setDraft] = useState(tmdbKey);
   const [editKey, setEditKey] = useState(!tmdbKey); // con clave puesta, el bloque se pliega
   // Con clave integrada en el build no hay nada que configurar: se oculta todo el bloque.
@@ -2454,35 +2671,30 @@ function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImp
           <Download size={15} className="text-brass" /> Copia de seguridad
         </p>
         <p className="mt-1.5 text-xs leading-relaxed text-fog">
-          Exporta tu videoteca a un archivo JSON y guárdalo donde quieras. Importar
-          reemplaza la videoteca actual por la del archivo.
+          {drive
+            ? "Para no perder tu videoteca si cambias o pierdes el móvil."
+            : "Exporta tu videoteca a un archivo JSON y guárdalo donde quieras. Importar reemplaza la videoteca actual por la del archivo."}
         </p>
+        {drive && <DriveBackup drive={drive} />}
         {backupEnabled() && (
-          <div className="mt-2 rounded-xl bg-mint/10 p-3 text-[11px] leading-relaxed text-fog ring-1 ring-mint/25">
+          <div className={`mt-2.5 rounded-2xl p-3 text-[11px] leading-relaxed text-fog ring-1 ${drive ? "ring-line" : "bg-mint/10 ring-mint/25"}`}>
             <p className="flex items-center gap-1.5 text-xs font-bold text-snow">
-              <span aria-hidden>🛟</span> Copia automática en tu cuenta de Google
+              <span aria-hidden>🛟</span> Copia automática de Android
             </p>
             <p className="mt-1">
-              No tienes que iniciar sesión en Butaca: la copia la hace <span className="font-semibold text-snow">Android</span> con
-              la cuenta de Google de tu móvil (la de la Play Store), igual que con tus otras apps. Se sube sola
-              con el móvil cargando y con Wi-Fi.
-            </p>
-            <p className="mt-1">
-              <span className="font-semibold text-snow">Compruébalo:</span> Ajustes → Google → Copia de seguridad debe estar
-              activada.
-            </p>
-            <p className="mt-1">
-              <span className="font-semibold text-snow">Si estrenas móvil:</span> al configurarlo la primera vez, elige
-              restaurar la copia de tu móvil anterior y tu videoteca volverá con Butaca.
-            </p>
-            <p className="mt-1">
-              <span className="font-semibold text-snow">Si el móvil o la tablet ya estaba en uso,</span> Android no trae
-              esta copia: pulsa Exportar aquí, guarda el archivo en Drive y ábrelo allí con Importar.
+              La hace <span className="font-semibold text-snow">Android</span> con tus otras apps (Ajustes → Google → Copia
+              de seguridad). Vuelve al <span className="font-semibold text-snow">estrenar</span> un móvil, si al
+              configurarlo eliges la copia del anterior; en uno que ya estaba en uso, no.
             </p>
             <BackupStatus />
           </div>
         )}
-        <div className="mt-3 flex gap-2">
+        {drive && (
+          <p className="mt-3 text-[11px] leading-relaxed text-fog">
+            También puedes guardar un archivo donde quieras. Importar reemplaza la videoteca actual por la del archivo.
+          </p>
+        )}
+        <div className={`flex gap-2 ${drive ? "mt-2" : "mt-3"}`}>
           <button
             onClick={onExport}
             className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-brass py-2.5 text-xs font-bold text-ink transition-transform active:scale-95"
@@ -2577,6 +2789,7 @@ export default function App() {
   const [alertsOn, setAlertsOn] = useState(alertsEnabled); // avisos de capítulos (Android)
   const [reviewOpen, setReviewOpen] = useState(false); // repaso de vistas dudosas
   const [recapOpen, setRecapOpen] = useState(false);   // Tu año en Butaca
+  const [driveOpen, setDriveOpen] = useState(false);   // recuperar una copia de Google Drive
   const [deckQuota, setDeckQuota] = useState(loadDeckQuota); // {start, count} de la tanda (cierre 12 h)
   const deckLoading = useRef(false);
   const [deckBusy, setDeckBusy] = useState(false);  // el ref no repinta: esto sí da señal visible
@@ -2666,6 +2879,8 @@ export default function App() {
      vez que cambian tus series (o su estado) se reprograman los de los próximos días. */
   const libRef = useRef(lib);
   libRef.current = lib;
+  const activityRef = useRef(activity);
+  activityRef.current = activity;
   const seriesSig = lib
     .filter((i) => i.type === "series" && i.tmdbId)
     .map((i) => `${i.tmdbId}:${i.status}:${i.alerts ?? ""}`).sort().join("|");
@@ -3193,8 +3408,16 @@ export default function App() {
     say("Videoteca vacía — empezamos de cero 🍿");
   };
 
+  /* Todo lo que no se puede volver a bajar: la videoteca (con notas, fechas y campanas),
+     los días de la racha y lo elegido en «Tu año». Lo mismo en el archivo y en Drive. */
+  const snapshot = () => {
+    let recaps = {};
+    try { recaps = JSON.parse(localStorage.getItem(RECAP_KEY)) || {}; } catch { /* nada */ }
+    return { library: libRef.current, activity: activityRef.current, recap: recaps };
+  };
+
   const exportData = async () => {
-    const payload = { app: "butaca", version: 1, exportedAt: new Date().toISOString(), library: lib, activity };
+    const payload = { app: "butaca", version: 1, exportedAt: new Date().toISOString(), ...snapshot() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const name = `butaca-${new Date().toISOString().slice(0, 10)}.json`;
     try {
@@ -3208,38 +3431,86 @@ export default function App() {
     }
   };
 
+  /** Cambia la videoteca por la de una copia (archivo o Drive). Devuelve cuántos títulos;
+      si no hay ninguno válido lanza, y lo que tenías se queda como estaba. */
+  const applyBackup = (parsed) => {
+    const items = Array.isArray(parsed) ? parsed : parsed?.library;
+    if (!Array.isArray(items)) throw new Error("formato");
+    const valid = items.filter(
+      (i) => i && typeof i.title === "string" &&
+        (i.type === "movie" || i.type === "series") && i.status in STATUS
+    );
+    if (valid.length === 0) throw new Error("vacío");
+    const newIds = new Map(valid.map((i, idx) => [i.id, idx + 1]));
+    const imported = valid.map((i, idx) => ({
+      ...i,
+      id: idx + 1,
+      poster: i.poster || { from: "#3b4863", to: "#0b0e16", emoji: i.type === "series" ? "📺" : "🎬" },
+      seasons: i.type === "series"
+        ? (Array.isArray(i.seasons) && i.seasons.length ? i.seasons : [{ eps: 8, watched: 0 }])
+        : undefined,
+    }));
+    nextId = imported.length + 1;
+    setLib(imported);
+    const isObj = (o) => o && typeof o === "object" && !Array.isArray(o);
+    // la racha y el récord viajan con la copia (las exportadas hasta la 1.14 no los llevan)
+    if (isObj(parsed.activity)) {
+      const clean = Object.fromEntries(Object.entries(parsed.activity)
+        .filter(([d, n]) => /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(n) && n >= 0));
+      setActivity(clean);
+      saveImportant(ACT_KEY, clean);
+    }
+    // «Tu año»: la peli y la serie elegidas van por id, y al importar los ids cambian
+    if (isObj(parsed.recap)) {
+      for (const [year, r] of Object.entries(parsed.recap)) {
+        if (/^\d{4}$/.test(year) && isObj(r)) saveRecap(year, { ...r, movie: newIds.get(r.movie), series: newIds.get(r.series) });
+      }
+    }
+    return imported.length;
+  };
+
   const importData = async (file) => {
     try {
-      const parsed = JSON.parse(await file.text());
-      const items = Array.isArray(parsed) ? parsed : parsed.library;
-      if (!Array.isArray(items)) throw new Error("formato");
-      const valid = items.filter(
-        (i) => i && typeof i.title === "string" &&
-          (i.type === "movie" || i.type === "series") && i.status in STATUS
-      );
-      if (valid.length === 0) throw new Error("vacío");
-      const imported = valid.map((i, idx) => ({
-        ...i,
-        id: idx + 1,
-        poster: i.poster || { from: "#3b4863", to: "#0b0e16", emoji: i.type === "series" ? "📺" : "🎬" },
-        seasons: i.type === "series"
-          ? (Array.isArray(i.seasons) && i.seasons.length ? i.seasons : [{ eps: 8, watched: 0 }])
-          : undefined,
-      }));
-      nextId = imported.length + 1;
-      setLib(imported);
-      // la racha y el récord viajan con la copia (las exportadas hasta la 1.14 no los llevan)
-      const days = parsed.activity;
-      if (days && typeof days === "object" && !Array.isArray(days)) {
-        const clean = Object.fromEntries(Object.entries(days)
-          .filter(([d, n]) => /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(n) && n >= 0));
-        setActivity(clean);
-        saveImportant(ACT_KEY, clean);
-      }
-      say(`📥 ${imported.length} títulos importados`);
+      say(`📥 ${applyBackup(JSON.parse(await file.text()))} títulos importados`);
     } catch {
       say("⚠️ No se pudo leer el archivo");
     }
+  };
+
+  /* Copia semanal en Google Drive (src/drive.js), solo en la app de Android. */
+  useEffect(() => {
+    if (!driveSupported()) return undefined;
+    const run = () => { if (document.visibilityState === "visible") saveIfDue(snapshot); };
+    const t = setTimeout(run, 5000); // que abrir la app vaya primero
+    document.addEventListener("visibilitychange", run);
+    return () => { clearTimeout(t); document.removeEventListener("visibilitychange", run); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const drive = driveSupported() ? {
+    on: async () => {
+      const r = await enableDrive(snapshot());
+      say(r.ok ? (r.empty ? "☁️ Activada: se guardará en cuanto añadas títulos" : "☁️ Copia guardada en tu Drive") : `⚠️ ${driveError(r.code)}`, r.ok ? 2600 : 4500);
+      return r.ok;
+    },
+    off: async () => { disableDrive(); say("Copia semanal apagada. La que ya hay en tu Drive se queda."); },
+    now: async () => {
+      const r = await saveToDrive(snapshot(), { interactive: true });
+      say(r.ok ? "☁️ Copia guardada en tu Drive" : `⚠️ ${driveError(r.code)}`, r.ok ? 2200 : 4500);
+    },
+    recover: () => setDriveOpen(true),
+    toStats: () => setTab("stats"),
+  } : null;
+  const recoverFromDrive = async (copy) => {
+    let n;
+    try { n = applyBackup(await readDriveCopy(copy.id)); } catch (e) { return e.code || "error"; }
+    try { localStorage.setItem(WELCOME_KEY, "1"); } catch { /* nada */ }
+    keepSaving();
+    setWelcome(false);
+    setQuickStart(false);
+    setDriveOpen(false);
+    setTab("home");
+    say(`🎉 Recuperada tu videoteca: ${plural(n, "título", "títulos")}`, 3500);
+    return null;
   };
 
   const remove = (item) => {
@@ -3263,7 +3534,8 @@ export default function App() {
             onQuickStart={tmdbKey ? () => setQuickStart(true) : null}
             onNews={tmdbKey ? () => setNewsOpen(true) : null}
             // en Hoy, solo en fechas y hasta que lo hayas visto entero; luego queda en Stats
-            recap={recapSeason() && !recapOpen && !loadRecap(recap.year).seen ? recapCard : null} />
+            recap={recapSeason() && !recapOpen && !loadRecap(recap.year).seen ? recapCard : null}
+            drive={drive} />
         )}
         {tab === "movie" && (
           <LibraryView lib={lib} type="movie" tab={movieTab} onTab={setMovieTab} updates={updates}
@@ -3276,7 +3548,7 @@ export default function App() {
         {tab === "stats" && (
           <StatsView lib={lib} activity={activity} tmdbKey={tmdbKey} onSaveKey={saveKey} onReset={resetData}
             onExport={exportData} onImport={importData} onReview={() => setReviewOpen(true)}
-            recap={recapCard} alerts={tmdbKey ? alerts : null} />
+            recap={recapCard} alerts={tmdbKey ? alerts : null} drive={drive} />
         )}
       </main>
 
@@ -3347,11 +3619,15 @@ export default function App() {
       )}
 
       {welcome && lib.length === 0 && (
-        <Welcome onEnter={() => {
+        <Welcome onRecover={driveSupported() ? () => setDriveOpen(true) : null} onEnter={() => {
           try { localStorage.setItem(WELCOME_KEY, "1"); } catch { /* nada */ }
           setWelcome(false);
           if (tmdbKey) setQuickStart(true); // sin TMDB no hay carátulas que tocar
         }} />
+      )}
+
+      {driveOpen && (
+        <DriveRestore current={lib.length} onPick={recoverFromDrive} onClose={() => setDriveOpen(false)} />
       )}
 
       {quickStart && (
