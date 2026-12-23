@@ -24,6 +24,44 @@ function loadImage(url) {
   });
 }
 
+const font = (px, weight = 700) => `${weight} ${px}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+
+/** Póster con esquinas redondas; si no hay carátula que el canvas pueda pintar, su emoji. */
+async function paintPoster(ctx, item, urls, x, y, w, h, r) {
+  roundRect(ctx, x, y, w, h, r);
+  ctx.save();
+  ctx.clip();
+  const g = ctx.createLinearGradient(x, y, x + w, y + h);
+  g.addColorStop(0, item.poster.from);
+  g.addColorStop(1, item.poster.to);
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y, w, h);
+  // probamos cada fuente de carátula: la primera que el canvas pueda pintar, gana
+  let painted = false;
+  for (const url of urls.filter(Boolean)) {
+    try {
+      const img = await loadImage(url.replace("/t/p/w342", "/t/p/w500"));
+      const scale = Math.max(w / img.width, h / img.height);
+      const iw = img.width * scale, ih = img.height * scale;
+      ctx.drawImage(img, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih);
+      painted = true;
+      break;
+    } catch { /* siguiente candidata */ }
+  }
+  if (!painted) {
+    const px = Math.round(w * 0.385);
+    ctx.font = `${px}px system-ui`;
+    ctx.textAlign = "center";
+    ctx.fillText(item.poster.emoji, x + w / 2, y + h / 2 + px * 0.35);
+  }
+  ctx.restore();
+  // borde sutil sobre el póster
+  roundRect(ctx, x, y, w, h, r);
+  ctx.strokeStyle = "rgba(244,180,62,0.35)";
+  ctx.lineWidth = 4;
+  ctx.stroke();
+}
+
 /** `tagline`: texto ámbar para lo no terminado — «▶ Voy por T2·E6» (en curso)
     o «✨ ¡Qué buena pinta!» (por ver). `shareTitle`: texto del Web Share. */
 export async function shareCard(item, posterUrls = [], tagline = null, shareTitle = null) {
@@ -31,44 +69,13 @@ export async function shareCard(item, posterUrls = [], tagline = null, shareTitl
   const c = document.createElement("canvas");
   c.width = W; c.height = H;
   const ctx = c.getContext("2d");
-  const font = (px, weight = 700) => `${weight} ${px}px system-ui, -apple-system, "Segoe UI", sans-serif`;
 
   ctx.fillStyle = "#0b0e16";
   ctx.fillRect(0, 0, W, H);
 
   // póster vertical 2:3 centrado, como en el cine
   const PW = 520, PH = 780, PX = (W - PW) / 2, PY = 80;
-  roundRect(ctx, PX, PY, PW, PH, 40);
-  ctx.save();
-  ctx.clip();
-  const g = ctx.createLinearGradient(PX, PY, PX + PW, PY + PH);
-  g.addColorStop(0, item.poster.from);
-  g.addColorStop(1, item.poster.to);
-  ctx.fillStyle = g;
-  ctx.fillRect(PX, PY, PW, PH);
-  // probamos cada fuente de carátula: la primera que el canvas pueda pintar, gana
-  let painted = false;
-  for (const url of posterUrls.filter(Boolean)) {
-    try {
-      const img = await loadImage(url.replace("/t/p/w342", "/t/p/w500"));
-      const scale = Math.max(PW / img.width, PH / img.height);
-      const iw = img.width * scale, ih = img.height * scale;
-      ctx.drawImage(img, PX + (PW - iw) / 2, PY + (PH - ih) / 2, iw, ih);
-      painted = true;
-      break;
-    } catch { /* siguiente candidata */ }
-  }
-  if (!painted) {
-    ctx.font = "200px system-ui";
-    ctx.textAlign = "center";
-    ctx.fillText(item.poster.emoji, W / 2, PY + PH / 2 + 70);
-  }
-  ctx.restore();
-  // borde sutil sobre el póster
-  roundRect(ctx, PX, PY, PW, PH, 40);
-  ctx.strokeStyle = "rgba(244,180,62,0.35)";
-  ctx.lineWidth = 4;
-  ctx.stroke();
+  await paintPoster(ctx, item, posterUrls, PX, PY, PW, PH, 40);
 
   // título (hasta 2 líneas)
   ctx.textAlign = "center";
@@ -118,4 +125,64 @@ export async function shareCard(item, posterUrls = [], tagline = null, shareTitl
 
   // shareBlob decide la vía: nativa en la app, Web Share en móvil, descarga si no hay.
   return shareBlob(blob, `butaca-${slug}.png`, shareTitle || `He visto ${item.title}`);
+}
+
+/** Imagen de «Tu año en Butaca»: peli y serie del año y cuatro cifras. */
+export async function shareRecap(recap, movie, series, urlsOf) {
+  const W = 1080, H = 1350;
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#0b0e16";
+  ctx.fillRect(0, 0, W, H);
+  // luz de proyector desde arriba
+  const glow = ctx.createRadialGradient(W / 2, -120, 60, W / 2, -120, 900);
+  glow.addColorStop(0, "rgba(244,180,62,0.30)");
+  glow.addColorStop(1, "rgba(244,180,62,0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+
+  const text = (t, x, y, px, color, weight = 800, max = W - 120) => {
+    ctx.textAlign = "center";
+    ctx.fillStyle = color;
+    // si no cabe, primero encoge (hasta un 30 %) y solo después recorta con «…»
+    let size = px;
+    do { ctx.font = font(size, weight); size -= 2; } while (ctx.measureText(t).width > max && size > px * 0.7);
+    let s = t;
+    while (s.length > 1 && ctx.measureText(s).width > max) s = `${s.replace(/…$/, "").slice(0, -1).trimEnd()}…`;
+    ctx.fillText(s, x, y);
+  };
+
+  text(`Mi ${recap.year} en Butaca`, W / 2, 130, 84, "#f4f2ec");
+
+  // peli y serie del año, lado a lado (o la que haya, centrada)
+  const stars = [movie && { item: movie, label: "PELI DEL AÑO" }, series && { item: series, label: "SERIE DEL AÑO" }].filter(Boolean);
+  const PW = 400, PH = 600, PY = 260, GAP = 80;
+  const left = (W - (PW * stars.length + GAP * (stars.length - 1))) / 2;
+  for (const [i, { item, label }] of stars.entries()) {
+    const x = left + i * (PW + GAP);
+    text(label, x + PW / 2, PY - 30, 34, "#f4b43e", 800, PW);
+    await paintPoster(ctx, item, urlsOf(item), x, PY, PW, PH, 32);
+    text(item.title, x + PW / 2, PY + PH + 62, 42, "#f4f2ec", 800, PW + 40);
+    if (item.rating) text("★".repeat(item.rating) + "☆".repeat(5 - item.rating), x + PW / 2, PY + PH + 116, 40, "#f4b43e", 700, PW);
+  }
+
+  const cells = [
+    [recap.movies.length, recap.movies.length === 1 ? "peli" : "pelis"],
+    recap.hours && [recap.hours, recap.hours === 1 ? "hora de cine" : "horas de cine"],
+    recap.series.length && [recap.series.length, recap.series.length === 1 ? "serie acabada" : "series acabadas"],
+    recap.streak > 1 && [recap.streak, "días seguidos"],
+  ].filter((x) => x && x[0]);
+  const y = stars.length ? 1100 : 640;
+  cells.forEach(([n, label], i) => {
+    const x = (W / cells.length) * (i + 0.5);
+    text(String(n), x, y, 92, "#f4f2ec", 800, W / cells.length);
+    text(label, x, y + 48, 30, "#97a3bd", 600, W / cells.length - 20);
+  });
+
+  text("🍿 BUTACA", W / 2, H - 92, 44, "#f4b43e");
+  text("gratis en Google Play", W / 2, H - 46, 28, "#97a3bd", 600);
+
+  const blob = await new Promise((res) => c.toBlob(res, "image/png"));
+  return shareBlob(blob, `butaca-mi-${recap.year}.png`, `Mi ${recap.year} en Butaca`);
 }

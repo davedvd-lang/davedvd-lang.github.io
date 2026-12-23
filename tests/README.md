@@ -7,7 +7,7 @@ no necesitan red ni claves.
 
 ```bash
 npm run build
-node tests/smoke31.mjs  # el más reciente; cada smokeN cubre una tanda de features
+node tests/smoke32.mjs  # el más reciente; cada smokeN cubre una tanda de features
 ```
 
 Requieren `playwright-core` (`npm i -D playwright-core`) y un Chromium local:
@@ -47,6 +47,7 @@ ajusta `executablePath` al principio de cada script si tu Chromium no está en
 | smoke29.mjs | avisos de capítulos: apagados por defecto, permiso, qué se programa (y qué no), reprogramar sin duplicados, tocar el aviso, apagar, permiso denegado, web |
 | smoke30.mjs | **el camino real de Android** (puente nativo auténtico, `android-bridge.mjs`): avisos, permiso retirado, tocar un aviso, botón atrás, copia de seguridad, compartir y exportar |
 | smoke31.mjs | lo que ves ahora frente a lo que ya habías visto: Descubrir sin fecha, cambiar cuándo la viste, repaso de las antiguas, Vistas en dos grupos, Stats y racha |
+| smoke32.mjs | Tu año en Butaca: qué cuenta y qué no, elegir peli/serie del año, repasar antes, imagen para compartir, enero/octubre, móvil pequeño |
 
 **Los tests abren la app por http (`server.mjs`), no como `file://`.** Durante meses
 smoke11, 25, 28 y 29 fallaron al azar tras `page.reload()` (volvía la videoteca del

@@ -10,7 +10,8 @@ import {
   checkSeasonUpdates, enrichPosters, freeCacheSpace, fetchClassics, fetchExtras, fetchSeasonDates, fetchTrending, hasBuiltInKey, hasOwnTmdbKey, hydrateTmdbItem, loadPosterCache,
   loadTmdbKey, posterKey, saveTmdbKey, searchTmdb, fetchStarterPicks, fetchNews, fetchMyEpisodes, dayFromToday,
 } from "./enrich.js";
-import { shareCard } from "./share.js";
+import { shareCard, shareRecap } from "./share.js";
+import { buildRecap, recapSeason, recapYear, seenAt } from "./recap.js";
 import { TMDB_LOGO, JUSTWATCH_LOGO } from "./brand.js";
 import { isNative, saveBlob } from "./native.js";
 import { useBackLayer } from "./back.js";
@@ -117,8 +118,8 @@ const releaseTs = (it) => {
 /* Cuándo la viste. Hay dos clases de «vista»: la que ves ahora (con fecha) y la que ya
    habías visto antes de apuntarla — al decir «vista» en Descubrir o en los primeros
    pasos. Esas son `past` (o no tienen fecha) y no cuentan como de este año.
-   `dated`: la fecha es buena (sin él, puede ser solo el día en que la apuntaste). */
-const seenAt = (i) => (i.past ? 0 : i.watchedAt || 0);
+   `dated`: la fecha es buena (sin él, puede ser solo el día en que la apuntaste).
+   La fecha se lee SIEMPRE con seenAt (recap.js). */
 
 /** «23 dic» si es de este año; «dic 2025» si no. */
 function seenShort(i) {
@@ -456,6 +457,242 @@ function QuickStart({ apiKey, onDone, onSkip }) {
   );
 }
 
+/* ---------- «Tu año en Butaca» (los números, en recap.js) ----------
+   Historias a pantalla completa: tocar a la derecha avanza, a la izquierda vuelve, sin
+   prisa (no pasan solas). Cada página solo existe si hay algo que contar. */
+
+const RECAP_KEY = "butaca:recap:v1"; // { "2026": { movie: id, series: id, seen: true } }
+function loadRecap(year) {
+  try { return JSON.parse(localStorage.getItem(RECAP_KEY))?.[year] || {}; } catch { return {}; }
+}
+function saveRecap(year, data) {
+  try { localStorage.setItem(RECAP_KEY, JSON.stringify({ ...JSON.parse(localStorage.getItem(RECAP_KEY) || "{}"), [year]: data })); } catch { /* nada */ }
+}
+const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const recapTitle = (year) => (year < new Date().getFullYear() || new Date().getMonth() === 11 ? `Tu ${year} en Butaca` : `Tu ${year}, hasta ahora`);
+
+function RecapCard({ year, onOpen }) {
+  return (
+    <button
+      onClick={onOpen}
+      aria-label={`Abrir ${recapTitle(year)}`}
+      className="flex w-full items-center justify-between rounded-3xl bg-gradient-to-br from-brass/45 via-brass/15 to-mint/15 p-4 text-left ring-1 ring-brass/50 transition-transform active:scale-[.98]"
+    >
+      <span>
+        <span className="block text-base font-extrabold tracking-tight text-snow">✨ {recapTitle(year)}</span>
+        <span className="mt-0.5 block text-xs text-snow/75">tus pelis, tus series y una imagen para compartir</span>
+      </span>
+      <ChevronRight size={18} className="shrink-0 text-brass" />
+    </button>
+  );
+}
+
+/** «Tu peli del año»: la de más nota, pero mandas tú — se puede cambiar por otra. */
+function RecapPick({ label, ask, item, options, onPick }) {
+  return (
+    <div className="flex w-full flex-col items-center text-center">
+      <p className="text-sm font-bold uppercase tracking-widest text-brass">{item ? label : ask}</p>
+      {item && (
+        <>
+          <Poster item={item} className="mt-5 aspect-[2/3] w-[min(52vw,200px)] rounded-3xl shadow-2xl shadow-black/60 ring-1 ring-brass/40" emojiClass="text-7xl" />
+          <h2 className="mt-5 line-clamp-2 text-2xl font-extrabold leading-tight tracking-tight text-snow">{item.title}</h2>
+          {item.rating ? <div className="mt-2"><Stars value={item.rating} /></div> : null}
+        </>
+      )}
+      {options.length > 0 && (
+        <div className="pointer-events-auto mt-6 w-full">
+          {item && <p className="text-xs text-fog">¿Fue otra? Tócala</p>}
+          <div className={`mt-1 flex gap-2 overflow-x-auto p-1 no-scrollbar ${options.length < 5 ? "justify-center" : ""}`}>
+            {options.map((o) => (
+              <button key={o.id} onClick={() => onPick(o.id)} aria-label={`Elegir ${o.title}`} className="shrink-0 transition-transform active:scale-95">
+                <Poster item={o} className={`${item ? "h-20 w-14" : "h-36 w-24"} rounded-xl ring-1 ring-line`} emojiClass="text-2xl" />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function YearRecap({ recap, doubtful, onReview, onShare, onClose }) {
+  useBackLayer(true, onClose);
+  const { year } = recap;
+  const [saved, setSaved] = useState(() => loadRecap(year));
+  const [at, setAt] = useState(0);
+  const [sharing, setSharing] = useState(false);
+  const store = (data) => setSaved((s) => { const next = { ...s, ...data }; saveRecap(year, next); return next; });
+  // la elegida por ti; si no, la de más nota; si no has puntuado ninguna, se pregunta
+  const chosen = (list, id) => list.find((i) => i.id === id) || (list[0]?.rating ? list[0] : null);
+  const movie = chosen(recap.bestMovies, saved.movie);
+  const series = chosen(recap.bestSeries, saved.series);
+  const others = (list, item) => list.filter((i) => i !== item).slice(0, 8);
+  const max = recap.genres[0]?.[1] || 1;
+  const big = "text-6xl font-extrabold tracking-tight text-snow";
+
+  const pages = [
+    {
+      id: "portada",
+      body: (
+        <div className="text-center">
+          <p className="text-7xl" aria-hidden>🍿</p>
+          <h1 className="mt-6 text-4xl font-extrabold leading-tight tracking-tight text-snow">{recapTitle(year)}</h1>
+          <p className="mt-3 text-sm text-fog">Toca para empezar</p>
+          {doubtful > 0 && (
+            <div className="pointer-events-auto mt-10 rounded-3xl bg-panel p-4 text-left ring-1 ring-brass/30">
+              <p className="text-sm font-bold text-snow">Antes, un momento</p>
+              <p className="mt-1 text-xs leading-relaxed text-fog">
+                Hay {plural(doubtful, "título apuntado como visto que quizá viste", "títulos apuntados como vistos que quizá viste")} hace
+                años, y ahora mismo {doubtful === 1 ? "cuenta" : "cuentan"} como de {year}. Repásalos y el resumen será el de verdad.
+              </p>
+              <button onClick={onReview} className="mt-3 w-full rounded-full bg-brass py-2.5 text-sm font-bold text-ink active:scale-95">Repasarlos</button>
+            </div>
+          )}
+        </div>
+      ),
+    },
+    !recap.total && {
+      id: "vacio",
+      body: <p className="text-center text-sm leading-relaxed text-fog">Aún no hay nada con fecha de {year}. Marca lo que vayas viendo y aquí saldrá tu resumen.</p>,
+    },
+    recap.total > 0 && {
+      id: "numeros",
+      body: (
+        <div className="space-y-8 text-center">
+          {recap.movies.length > 0 && (
+            <div>
+              <p className={big}>{recap.movies.length}</p>
+              <p className="mt-1 text-lg font-bold text-brass">{recap.movies.length === 1 ? "peli" : "pelis"}</p>
+              <p className="mt-1 text-sm text-fog">
+                {plural(recap.hours, "hora", "horas")} de cine{recap.hours >= 24 ? `: más de ${plural(Math.floor(recap.hours / 24), "día entero", "días enteros")} sin levantarse de la butaca` : ""}
+              </p>
+            </div>
+          )}
+          {recap.series.length > 0 && (
+            <div>
+              <p className={big}>{recap.series.length}</p>
+              <p className="mt-1 text-lg font-bold text-mint">{recap.series.length === 1 ? "serie terminada" : "series terminadas"}</p>
+            </div>
+          )}
+          {recap.since && (
+            <p className="text-xs text-fog/70">
+              Desde el {new Date(recap.since).toLocaleDateString("es-ES", { day: "numeric", month: "long" })}, cuando empezaste con Butaca
+            </p>
+          )}
+        </div>
+      ),
+    },
+    recap.movies.length > 0 && {
+      id: "peli",
+      body: <RecapPick label="Tu peli del año" ask="¿Cuál fue tu peli del año?" item={movie} options={others(recap.bestMovies, movie)} onPick={(id) => store({ movie: id })} />,
+    },
+    recap.series.length > 0 && {
+      id: "serie",
+      body: <RecapPick label="Tu serie del año" ask="¿Cuál fue tu serie del año?" item={series} options={others(recap.bestSeries, series)} onPick={(id) => store({ series: id })} />,
+    },
+    recap.genres.length > 1 && {
+      id: "generos",
+      body: (
+        <div className="w-full">
+          <p className="text-center text-sm font-bold uppercase tracking-widest text-brass">Lo tuyo es</p>
+          <h2 className="mt-3 text-center text-4xl font-extrabold tracking-tight text-snow">{recap.genres[0][0]}</h2>
+          <div className="mt-10 space-y-4">
+            {recap.genres.map(([g, n], i) => (
+              <div key={g}>
+                <p className="flex justify-between text-sm font-semibold text-snow"><span>{g}</span><span className="text-fog">{n}</span></p>
+                <div className="mt-1.5 h-2.5 rounded-full bg-panel2">
+                  <div className={`h-full rounded-full ${i ? "bg-brass/50" : "bg-brass"}`} style={{ width: `${(n / max) * 100}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
+          {recap.average && <p className="mt-10 text-center text-sm text-fog">Tu nota media: <span className="font-bold text-brass">★ {recap.average}</span></p>}
+        </div>
+      ),
+    },
+    recap.worst && {
+      id: "peor",
+      body: (
+        <div className="flex flex-col items-center text-center">
+          <p className="text-sm font-bold uppercase tracking-widest text-fog">Y esta, ni con un palo 🥢</p>
+          <Poster item={recap.worst} className="mt-5 aspect-[2/3] w-[min(46vw,180px)] rotate-[-4deg] rounded-3xl opacity-80 ring-1 ring-line" emojiClass="text-7xl" />
+          <h2 className="mt-7 line-clamp-2 text-2xl font-extrabold leading-tight tracking-tight text-snow">{recap.worst.title}</h2>
+          <div className="mt-2"><Stars value={recap.worst.rating} /></div>
+          <p className="mt-3 text-sm text-fog">Ya sabes cuál no recomendar</p>
+        </div>
+      ),
+    },
+    recap.days > 1 && {
+      id: "constancia",
+      body: (
+        <div className="space-y-8 text-center">
+          <div>
+            <p className={big}>{recap.days}</p>
+            <p className="mt-1 text-lg font-bold text-brass">días con Butaca</p>
+          </div>
+          {recap.streak > 1 && (
+            <div>
+              <p className={big}>{recap.streak}</p>
+              <p className="mt-1 text-lg font-bold text-mint">días seguidos, tu mejor racha 🔥</p>
+            </div>
+          )}
+          {recap.month && (
+            <p className="text-sm text-fog">
+              Tu mes grande fue <span className="font-bold text-snow">{MONTHS[recap.month.index]}</span>, con {recap.month.n} títulos vistos
+            </p>
+          )}
+        </div>
+      ),
+    },
+    recap.total > 0 && {
+      id: "final",
+      body: (
+        <div className="w-full text-center">
+          <p className="text-6xl" aria-hidden>🎬</p>
+          <h2 className="mt-5 text-3xl font-extrabold tracking-tight text-snow">Y eso fue tu {year}</h2>
+          <p className="mt-2 text-sm text-fog">Compártelo y que te enseñen el suyo</p>
+          <div className="pointer-events-auto mt-8 space-y-3">
+            <button
+              disabled={sharing}
+              onClick={async () => { setSharing(true); await onShare(movie, series); setSharing(false); }}
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-brass py-3.5 text-sm font-bold text-ink shadow-lg shadow-brass/25 transition-transform active:scale-95 disabled:opacity-60"
+            >
+              <Share2 size={16} /> {sharing ? "Preparando la imagen…" : "Compartir mi año"}
+            </button>
+            <button onClick={onClose} className="w-full py-2 text-sm font-bold text-fog">Cerrar</button>
+          </div>
+        </div>
+      ),
+    },
+  ].filter(Boolean);
+
+  const i = Math.min(at, pages.length - 1); // tras repasar puede haber menos páginas
+  const page = pages[i];
+  useEffect(() => { if (page.id === "final" && !saved.seen) store({ seen: true }); }); // visto entero: deja de salir en Hoy
+
+  return (
+    <div className="fixed inset-0 z-40 flex flex-col bg-ink" role="dialog" aria-modal="true" aria-label={recapTitle(year)}>
+      <div className="pointer-events-none absolute inset-0" style={{ background: "radial-gradient(90% 55% at 50% -8%, rgba(244,180,62,.28), transparent)" }} />
+      {/* zonas de toque, por debajo del contenido que se puede pulsar */}
+      <button aria-label="Anterior" disabled={i === 0} onClick={() => setAt(i - 1)} className="absolute inset-y-0 left-0 w-1/3" />
+      <button aria-label="Siguiente" disabled={i === pages.length - 1} onClick={() => setAt(i + 1)} className="absolute inset-y-0 right-0 w-2/3" />
+
+      <div className="pointer-events-none relative flex items-center gap-3 px-5 pt-[max(env(safe-area-inset-top),20px)]">
+        <div className="flex flex-1 gap-1" aria-label={`Página ${i + 1} de ${pages.length}`}>
+          {pages.map((p, n) => <span key={p.id} className={`h-1 flex-1 rounded-full ${n <= i ? "bg-brass" : "bg-snow/15"}`} />)}
+        </div>
+        <button onClick={onClose} aria-label="Cerrar resumen" className="pointer-events-auto flex h-9 w-9 items-center justify-center rounded-full bg-white/5 text-snow active:scale-90">
+          <X size={18} />
+        </button>
+      </div>
+      <div key={page.id} className="animate-fadein pointer-events-none relative flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-8 pb-[max(env(safe-area-inset-bottom),28px)] pt-4">
+        {page.body}
+      </div>
+    </div>
+  );
+}
+
 /* ---------- pantalla: Hoy (dashboard) ---------- */
 
 function WatchingCard({ item, onAdvance, onOpen }) {
@@ -518,7 +755,7 @@ function TonightRow({ item, onStart, onOpen }) {
   );
 }
 
-function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, onPaused, onSurprise, onDiscover, onQuickStart, onNews }) {
+function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, onPaused, onSurprise, onDiscover, onQuickStart, onNews, recap }) {
   const watching = lib.filter((i) => i.status === "watching");
   const watchlist = lib.filter((i) => i.status === "watchlist");
   // las que has visto de verdad, por cuándo las viste (no por cuándo las apuntaste)
@@ -548,6 +785,12 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
           <span className="chip"><Sparkles size={13} className="text-brass" /> {hoursWatched(lib)} h vistas</span>
         </div>
       </header>
+
+      {recap && (
+        <section className="px-5">
+          <RecapCard {...recap} />
+        </section>
+      )}
 
       <section>
         <div className="mb-3 flex items-baseline justify-between px-5">
@@ -2016,7 +2259,7 @@ function SeenReview({ lib, onSave, onClose }) {
   );
 }
 
-function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImport, onReview, alerts }) {
+function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImport, onReview, recap, alerts }) {
   const [draft, setDraft] = useState(tmdbKey);
   const [editKey, setEditKey] = useState(!tmdbKey); // con clave puesta, el bloque se pliega
   // Con clave integrada en el build no hay nada que configurar: se oculta todo el bloque.
@@ -2158,6 +2401,8 @@ function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImp
           This product uses the TMDB API but is not endorsed or certified by TMDB.
         </p>
       </div>
+
+      {recap && <div className="mt-3"><RecapCard {...recap} /></div>}
 
       {doubtful.length > 0 && (
         <button
@@ -2319,6 +2564,7 @@ export default function App() {
   const [newsOpen, setNewsOpen] = useState(false);     // Novedades: estrenos de series y pelis
   const [alertsOn, setAlertsOn] = useState(alertsEnabled); // avisos de capítulos (Android)
   const [reviewOpen, setReviewOpen] = useState(false); // repaso de vistas dudosas
+  const [recapOpen, setRecapOpen] = useState(false);   // Tu año en Butaca
   const [deckQuota, setDeckQuota] = useState(loadDeckQuota); // {start, count} de la tanda (cierre 12 h)
   const deckLoading = useRef(false);
   const [deckBusy, setDeckBusy] = useState(false);  // el ref no repinta: esto sí da señal visible
@@ -2730,6 +2976,18 @@ export default function App() {
     }
   };
 
+  /* Tu año en Butaca: con menos de 3 títulos vistos ese año no hay resumen que contar */
+  const recap = useMemo(() => buildRecap(lib, activity, recapYear()), [lib, activity]);
+  const recapCard = recap.total >= 3 ? { year: recap.year, onOpen: () => setRecapOpen(true) } : null;
+  const doShareRecap = async (movie, series) => {
+    try {
+      const result = await shareRecap(recap, movie, series, (i) => [i.img, posters[posterKey(i)]]);
+      if (result !== "cancelled") say(result === "shared" ? "📤 ¡Compartido!" : "🖼️ Imagen descargada");
+    } catch {
+      say("No se pudo crear la imagen");
+    }
+  };
+
   /* hay episodios nuevos en TMDB: fusionar temporadas conservando tu progreso */
   const applyUpdate = (item) => {
     const remote = updates[posterKey(item)];
@@ -2983,7 +3241,9 @@ export default function App() {
             onPaused={() => { setSeriesTab("paused"); setTab("series"); }}
             onSurprise={surprise} onDiscover={openDiscover}
             onQuickStart={tmdbKey ? () => setQuickStart(true) : null}
-            onNews={tmdbKey ? () => setNewsOpen(true) : null} />
+            onNews={tmdbKey ? () => setNewsOpen(true) : null}
+            // en Hoy, solo en fechas y hasta que lo hayas visto entero; luego queda en Stats
+            recap={recapSeason() && !recapOpen && !loadRecap(recap.year).seen ? recapCard : null} />
         )}
         {tab === "movie" && (
           <LibraryView lib={lib} type="movie" tab={movieTab} onTab={setMovieTab} updates={updates}
@@ -2995,7 +3255,8 @@ export default function App() {
         )}
         {tab === "stats" && (
           <StatsView lib={lib} activity={activity} tmdbKey={tmdbKey} onSaveKey={saveKey} onReset={resetData}
-            onExport={exportData} onImport={importData} onReview={() => setReviewOpen(true)} alerts={tmdbKey ? alerts : null} />
+            onExport={exportData} onImport={importData} onReview={() => setReviewOpen(true)}
+            recap={recapCard} alerts={tmdbKey ? alerts : null} />
         )}
       </main>
 
@@ -3010,6 +3271,15 @@ export default function App() {
           busy={deckBusy} canUndo={!!lastDeck} onUndo={undoDeckDecision}
           reopenIn={Math.max(1, Math.ceil((deckQuota.start + DECK_WINDOW_MS - Date.now()) / 36e5))}
           onDecide={deckDecide} onInfo={openFromSearch} onLoadMore={() => deckMore()} onClose={() => setDeck(null)} />
+      )}
+      {recapOpen && (
+        <YearRecap
+          recap={recap}
+          doubtful={doubtfulSeen(lib).filter((d) => new Date(seenAt(d.item)).getFullYear() === recap.year).length}
+          onReview={() => setReviewOpen(true)}
+          onShare={doShareRecap}
+          onClose={() => setRecapOpen(false)}
+        />
       )}
       {reviewOpen && (
         <SeenReview lib={lib} onClose={() => setReviewOpen(false)} onSave={saveReview} />
