@@ -12,9 +12,14 @@
 // La solución: la app deja un espejo pequeño de la videoteca en `butaca-backup.json`
 // (directorio de datos de la app) y las reglas de android/app/src/main/res/xml/ le
 // dicen a Android que copie SOLO ese archivo: un JSON nuestro, de unos KB, que
-// sabemos leer y validar. Al instalar Butaca en un móvil nuevo con la misma
-// cuenta de Google, Android restaura el archivo y `restoreFromBackup()` rehace la
-// videoteca antes del primer render.
+// sabemos leer y validar. Cuando Android restaura el archivo al instalar Butaca,
+// `restoreFromBackup()` rehace la videoteca antes del primer render.
+//
+// OJO, cuándo restaura Android: cada dispositivo tiene su propia copia. Un móvil solo
+// recibe la de OTRO si se elige en el asistente de configuración inicial; en uno que ya
+// estaba en uso, instalar Butaca con la misma cuenta NO la trae (le pasó al usuario con
+// su tablet, 2026-12-23). Ahí el camino es Exportar → Importar.
+// https://developer.android.com/identity/data/autobackup (Restore schedule)
 //
 // Todo va envuelto en try/catch: si el plugin fallara, la app sigue como siempre.
 

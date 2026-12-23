@@ -2469,8 +2469,15 @@ function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImp
             </p>
             <p className="mt-1">
               <span className="font-semibold text-snow">Compruébalo:</span> Ajustes → Google → Copia de seguridad debe estar
-              activada. Si cambias o pierdes el móvil, entra en el nuevo con la misma cuenta, instala Butaca y tu
-              videoteca vuelve sola.
+              activada.
+            </p>
+            <p className="mt-1">
+              <span className="font-semibold text-snow">Si estrenas móvil:</span> al configurarlo la primera vez, elige
+              restaurar la copia de tu móvil anterior y tu videoteca volverá con Butaca.
+            </p>
+            <p className="mt-1">
+              <span className="font-semibold text-snow">Si el móvil o la tablet ya estaba en uso,</span> Android no trae
+              esta copia: pulsa Exportar aquí, guarda el archivo en Drive y ábrelo allí con Importar.
             </p>
             <BackupStatus />
           </div>
@@ -2624,8 +2631,8 @@ export default function App() {
     saveImportant(LIB_KEY, lib);
   }, [lib]);
 
-  // Espejo para la copia de Google de Android (ver backup.js): así, si cambias o
-  // pierdes el móvil, al instalar Butaca con la misma cuenta vuelve todo.
+  // Espejo para la copia de Google de Android (ver backup.js): vuelve al configurar un
+  // móvil nuevo desde la copia del anterior, no en un dispositivo que ya estaba en uso.
   useEffect(() => { scheduleMirror({ library: lib, activity }); }, [lib, activity]);
 
   // Carátulas reales para lo que aún no tenga (TVmaze / iTunes / TMDB)
@@ -3187,7 +3194,7 @@ export default function App() {
   };
 
   const exportData = async () => {
-    const payload = { app: "butaca", version: 1, exportedAt: new Date().toISOString(), library: lib };
+    const payload = { app: "butaca", version: 1, exportedAt: new Date().toISOString(), library: lib, activity };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const name = `butaca-${new Date().toISOString().slice(0, 10)}.json`;
     try {
@@ -3221,6 +3228,14 @@ export default function App() {
       }));
       nextId = imported.length + 1;
       setLib(imported);
+      // la racha y el récord viajan con la copia (las exportadas hasta la 1.14 no los llevan)
+      const days = parsed.activity;
+      if (days && typeof days === "object" && !Array.isArray(days)) {
+        const clean = Object.fromEntries(Object.entries(days)
+          .filter(([d, n]) => /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(n) && n >= 0));
+        setActivity(clean);
+        saveImportant(ACT_KEY, clean);
+      }
       say(`📥 ${imported.length} títulos importados`);
     } catch {
       say("⚠️ No se pudo leer el archivo");

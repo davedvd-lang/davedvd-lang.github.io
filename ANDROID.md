@@ -103,8 +103,13 @@ Novedades o Stats, y entonces Android pide el permiso de notificaciones (Android
 
 Desde la versión 1.2 la app deja un espejo de la videoteca en `butaca-backup.json` y
 Android copia **solo ese archivo** en la cuenta de Google del usuario (reglas en
-`app/src/main/res/xml/backup_rules.xml` y `data_extraction_rules.xml`). Al instalar
-Butaca en un móvil nuevo con la misma cuenta, la videoteca vuelve sola.
+`app/src/main/res/xml/backup_rules.xml` y `data_extraction_rules.xml`).
+
+**Cuándo vuelve.** Cada dispositivo tiene su propia copia. Un móvil nuevo recibe la del
+anterior solo si se elige en el **asistente de configuración inicial**. En un móvil o
+tablet que ya estaba en uso, instalar Butaca con la misma cuenta **no** la trae
+([documentación](https://developer.android.com/identity/data/autobackup), «Restore
+schedule»): hay que usar Exportar → Importar. Hasta la 1.14 la app decía lo contrario.
 
 - Android sube la copia cuando el móvil está **cargando, con Wi-Fi y sin usar**, como
   mucho una vez al día. Requiere tener activada la copia de seguridad de Google.

@@ -183,6 +183,58 @@ for (const W of [390, 360]) {
   await ctx.close();
 }
 
+// ─── 7. del móvil a una tablet que ya estaba en uso: Exportar → Importar ───
+// (Android no trae la copia de otro dispositivo si no se eligió al configurarlo: el
+// usuario instaló Butaca en su tablet, con su misma cuenta, y salió vacía)
+{
+  const dias = { "2026-12-20": 3, "2026-12-21": 0, "2026-12-22": 5 };
+  const movil = await browser.newContext({ viewport: { width: 390, height: 844 }, acceptDownloads: true });
+  await movil.route(/(tvmaze|itunes\.apple|themoviedb|image\.tmdb)/, (r) => r.abort());
+  const a = await movil.newPage();
+  await a.goto(URL);
+  await a.waitForTimeout(500);
+  await a.evaluate(([lib, act]) => {
+    localStorage.setItem("butaca:lib:v1", JSON.stringify(lib));
+    localStorage.setItem("butaca:activity:v1", JSON.stringify(act));
+    localStorage.setItem("butaca:welcome:v1", "1");
+  }, [seedLib, dias]);
+  await a.reload();
+  await a.waitForTimeout(600);
+  await a.getByRole("button", { name: "Stats" }).click();
+  const [bajada] = await Promise.all([a.waitForEvent("download"), a.getByRole("button", { name: /Exportar/ }).click()]);
+  const archivo = await bajada.path();
+  const { readFileSync } = await import("node:fs");
+  const copia = JSON.parse(readFileSync(archivo, "utf8"));
+
+  const tablet = await backupCtx();
+  const b = await tablet.newPage();
+  await b.goto(URL);
+  await b.waitForTimeout(500);
+  await b.evaluate(() => localStorage.setItem("butaca:welcome:v1", "1"));
+  await b.reload();
+  await b.waitForTimeout(600);
+  await b.getByRole("button", { name: "Stats" }).click();
+  await b.waitForTimeout(300);
+  ok("7. Stats explica que en un dispositivo ya en uso hay que Exportar e Importar",
+    (await b.getByText(/ya estaba en uso/).count()) === 1 && (await b.getByText(/vuelve sola/).count()) === 0);
+  const importar = async (json) => {
+    await b.getByLabel("Importar copia de seguridad").setInputFiles({ name: "butaca.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(json)) });
+    await b.waitForTimeout(500);
+    return b.evaluate(() => ({ lib: JSON.parse(localStorage.getItem("butaca:lib:v1") || "[]"), act: JSON.parse(localStorage.getItem("butaca:activity:v1") || "{}") }));
+  };
+  let t = await importar(copia);
+  ok("   la tablet recibe los 3 títulos", t.lib.length === 3 && t.lib.find((i) => i.title === "Los Soprano")?.seasons?.[0]?.watched === 4);
+  ok("   con la nota de cada una", t.lib.find((i) => i.title === "El Padrino")?.rating === 5);
+  ok("   y con la racha y el récord", JSON.stringify(t.act) === JSON.stringify(dias));
+  t = await importar({ ...copia, activity: undefined });
+  ok("   una copia antigua (sin racha) se importa y no borra la que hay", t.lib.length === 3 && JSON.stringify(t.act) === JSON.stringify(dias));
+  t = await importar({ ...copia, activity: { "2026-12-22": 5, basura: 9, "2026-12-21": "x" } });
+  ok("   un archivo tocado a mano no cuela días inválidos", JSON.stringify(t.act) === JSON.stringify({ "2026-12-22": 5 }));
+  await b.screenshot({ path: process.env.SHOT || "/dev/null", type: "png" }).catch(() => {});
+  await movil.close();
+  await tablet.close();
+}
+
 await browser.close();
 console.log(fallos ? `\n${fallos} fallo(s)` : "\ntodo en verde");
 process.exit(fallos ? 1 : 0);
