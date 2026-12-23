@@ -17,7 +17,13 @@ let fallos = 0;
 const ok = (label, cond) => { if (!cond) fallos++; console.log(`${cond ? "✓" : "✗ FALLO"} ${label}`); };
 
 const tvResult = (id, name, poster = `/t${id}.jpg`) => ({ id, name, first_air_date: "2026-01-01", overview: `Sinopsis de ${name}.`, vote_average: 8, poster_path: poster });
-const DISCOVER_TV = [tvResult(1001, "Materia oscura"), tvResult(1002, "The Bear"), tvResult(1003, "Lejana"), tvResult(1004, "Vieja"), tvResult(1005, "Sin Carátula", null)];
+// las NUEVAS se piden por fecha de estreno; las que emiten, aparte. 60 semanales y diarias
+// (sin nada que estrenar) copan esta segunda lista: con la 1.13 dejaban fuera los estrenos
+const NUEVAS = [
+  { ...tvResult(1001, "Materia oscura"), first_air_date: "2026-12-19" }, { ...tvResult(1003, "Lejana"), first_air_date: "2027-01-20" },
+  tvResult(1005, "Sin Carátula", null), { ...tvResult(1006, "Harry Potter"), first_air_date: "2026-12-25" }, { ...tvResult(1007, "각성"), first_air_date: "2027-01-15" },
+];
+const EMITEN = [...Array.from({ length: 58 }, (_, i) => tvResult(5000 + i, `Culebrón ${i}`)), tvResult(1004, "Vieja"), tvResult(1002, "The Bear")];
 const flat = (name) => ({ "watch/providers": { results: { ES: { flatrate: [{ provider_name: name }] } } } });
 const es = (kinds) => ({ "watch/providers": { results: { US: { flatrate: [{ provider_name: "Hulu", display_priority: 0 }] }, ES: kinds } } });
 const TV = {
@@ -26,6 +32,9 @@ const TV = {
     last_episode_to_air: { season_number: 4, episode_number: 1, air_date: "2026-12-15" }, ...flat("Disney Plus") },
   1003: { status: "In Production", seasons: [{ season_number: 1, air_date: "2027-01-20" }] },
   1004: { status: "Ended", seasons: [{ season_number: 1, air_date: "2019-01-01" }, { season_number: 2, air_date: "2021-03-01" }] },
+  1006: { status: "In Production", seasons: [{ season_number: 1, air_date: null }], ...flat("HBO Max") }, // la temporada aún sin fecha
+  1007: { status: "In Production", seasons: [{ season_number: 1, air_date: "2027-01-15" }], ...flat("MGM Plus Amazon Channel") },
+  1008: { status: "In Production", next_episode_to_air: { season_number: 1, episode_number: 1, air_date: "2026-12-20" } },
   95396: { status: "Returning Series", last_episode_to_air: { season_number: 2, episode_number: 3, air_date: "2026-12-11" },
     next_episode_to_air: { season_number: 2, episode_number: 4, air_date: "2026-12-18" },
     // la principal, no la primera de la lista ni una variante
@@ -48,7 +57,8 @@ const MOVIE = {
 };
 let discoverCalls = 0;
 let tvDetailCalls = {};
-let tvParams = null;
+const tvParams = {};
+let enVuelo = 0, maxEnVuelo = 0, rebotes = 0;
 
 async function newCtx({ key = true, offline = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
@@ -57,8 +67,10 @@ async function newCtx({ key = true, offline = false } = {}) {
     if (offline) return r.abort();
     discoverCalls++;
     const u = new URL(r.request().url());
-    tvParams = u.searchParams;
-    r.fulfill({ json: { results: u.searchParams.get("page") === "1" ? DISCOVER_TV : [] } });
+    const page = Number(u.searchParams.get("page"));
+    const nuevas = u.searchParams.has("first_air_date.gte");
+    tvParams[nuevas ? "nuevas" : "emiten"] = u.searchParams;
+    r.fulfill({ json: { results: nuevas ? (page === 1 ? NUEVAS : []) : EMITEN.slice((page - 1) * 20, page * 20) } });
   });
   await ctx.route(/api\.themoviedb\.org\/3\/discover\/movie/, (r) => {
     if (offline) return r.abort();
@@ -71,11 +83,18 @@ async function newCtx({ key = true, offline = false } = {}) {
       : gte === "2026-12-21" ? [movie(2002, "Peli Futura", "2026-12-25"), movie(2006, "De Festival", "2026-09-01")] : [];
     r.fulfill({ json: { results } });
   });
-  await ctx.route(/api\.themoviedb\.org\/3\/tv\/\d+(\?|$)/, (r) => {
+  await ctx.route(/api\.themoviedb\.org\/3\/tv\/\d+(\?|$)/, async (r) => {
     if (offline) return r.abort();
-    const id = Number(new URL(r.request().url()).pathname.split("/").pop());
+    const u = new URL(r.request().url());
+    const id = Number(u.pathname.split("/").pop());
     tvDetailCalls[id] = (tvDetailCalls[id] || 0) + 1;
-    r.fulfill({ json: { genres: [{ name: "Drama" }], ...(TV[id] || { seasons: [] }) } });
+    enVuelo++; maxEnVuelo = Math.max(maxEnVuelo, enVuelo);
+    await new Promise((ok) => setTimeout(ok, 15));
+    enVuelo--;
+    // «demasiadas peticiones» la primera vez: hay que esperar y repetir, no perder la serie
+    if (id === 1001 && !rebotes++) return r.fulfill({ status: 429, headers: { "retry-after": "1", "access-control-allow-origin": "*", "access-control-expose-headers": "retry-after" }, body: "{}" });
+    const en = u.searchParams.get("language") === "en-US" ? { name: "Awakening" } : {};
+    r.fulfill({ json: { genres: [{ name: "Drama" }], ...(TV[id] || { seasons: [] }), ...en } });
   });
   await ctx.route(/api\.themoviedb\.org\/3\/movie\/\d+(\?|$)/, (r) => {
     if (offline) return r.abort();
@@ -95,6 +114,10 @@ const LIB = [
   serie(2, "Fleabag", 67070, "watched"),
   serie(3, "Dark", 70523, "watched"),
   serie(4, "The Bear", 1002, "watched"),
+  // «No me interesa»: en los estrenos sale igual, con su etiqueta
+  { ...serie(5, "Harry Potter", 1006, "skipped"), released: "2026-12-25" },
+  { ...serie(6, "Descartada Nueva", 1008, "skipped"), released: "2026-12-20" }, // y aunque la búsqueda general no la traiga
+  { ...serie(7, "Descartada Vieja", 1009, "skipped"), released: "2019-01-01" },
 ];
 
 // ─── 1. Series ───
@@ -115,10 +138,13 @@ await page.reload();
 await page.waitForTimeout(700);
 ok("1. en Hoy, el botón «🗓️ Novedades»", (await page.getByText("🗓️ Novedades").count()) === 1);
 await page.getByText("🗓️ Novedades").click();
-await page.waitForTimeout(1200);
+await page.getByRole("region", { name: "Estrenos de esta semana" }).waitFor();
+await page.waitForTimeout(200);
 const dlg = page.getByRole("dialog", { name: "Novedades" });
 ok("   se abre la pantalla de Novedades", (await dlg.count()) === 1);
-ok("   pide series con capítulos en [hace 7 días, +45] y sin realities/programas", tvParams?.get("air_date.gte") === "2026-12-10" && tvParams?.get("air_date.lte") === "2027-01-31" && /10767/.test(tvParams?.get("without_genres") || ""));
+ok("   pide las nuevas por su fecha de estreno, [hace 7 días, +45], sin realities/programas", tvParams.nuevas?.get("first_air_date.gte") === "2026-12-10" && tvParams.nuevas?.get("first_air_date.lte") === "2027-01-31" && /10767/.test(tvParams.nuevas?.get("without_genres") || ""));
+ok("   y las que emiten, solo si se pueden ver en España", tvParams.emiten?.get("air_date.gte") === "2026-12-10" && tvParams.emiten?.get("watch_region") === "ES");
+ok(`   en fila: nunca más de 8 peticiones a la vez (máx. ${maxEnVuelo})`, maxEnVuelo <= 8);
 
 const tuyas = dlg.getByRole("region", { name: "De tus series" });
 const t = (await tuyas.textContent()) || "";
@@ -128,14 +154,19 @@ ok("   Fleabag (ya vista) vuelve: «Vuelve · T3» el 5 ene, en RTVE Play (grati
 ok("   la principal: ni variantes «Channel» ni las de otro país", !/Channel|Otra|Hulu/.test(t));
 ok("   The Bear (vista) también vuelve: «Vuelve · T4»", t.replace(/\s/g, "").includes("TheBearVuelve·T4"));
 ok("   Dark (terminada) no sale", !t.includes("Dark"));
+ok("   ni las que no te interesan", !/Harry|Descartada/.test(t));
 
 const semana = dlg.getByRole("region", { name: "Estrenos de esta semana" });
 const s = ((await semana.textContent()) || "").replace(/\s/g, "");
 ok("   Esta semana: «Materia oscura · Serie nueva · Apple TV+ · sáb 19»", s.includes("MateriaoscuraSerienuevaAppleTV+·sáb19"));
-ok("   The Bear: «Temporada 4 · Disney Plus · mar 15» y marcada como tuya", s.includes("TheBearTemporada4DisneyPlus·mar15") && /TheBear.*Vista/.test(s));
+ok("   The Bear: «Temporada 4 · Disney+ · mar 15», sin que la tapen 58 culebrones, y marcada como tuya", s.includes("TheBearTemporada4Disney+·mar15") && /TheBear.*Vista/.test(s));
 const pronto = ((await dlg.getByRole("region", { name: "Próximamente", exact: true }).textContent()) || "").replace(/\s/g, "");
 ok("   Próximamente: Lejana, el 20 ene (sin plataforma conocida, no se inventa)", pronto.includes("LejanaSerienueva20ene"));
+ok("   Harry Potter sale aunque no te interese, con su etiqueta y su fecha", /HarryPotterSerienuevaHBOMax·25dicNomeinteresa/.test(pronto));
+ok("   «각성» se lee: «Awakening», y «MGM Plus Amazon Channel» cabe: «MGM+ en Prime»", pronto.includes("AwakeningSerienuevaMGM+enPrime·15ene"));
+ok("   otra que no te interesa y la búsqueda no trae: también, esta semana", /DescartadaNuevaSerienuevadom20Nomeinteresa/.test(s));
 const todo = (await dlg.textContent()) || "";
+ok("   sin repetidas ni culebrones", (todo.match(/Harry Potter/g) || []).length === 1 && !todo.includes("Culebrón") && !todo.includes("Descartada Vieja"));
 ok("   sin la vieja ni la que no tiene carátula", !todo.includes("Vieja") && !todo.includes("Sin Carátula"));
 await page.screenshot({ path: "shot28-series.png" });
 

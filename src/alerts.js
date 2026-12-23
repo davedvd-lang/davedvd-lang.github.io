@@ -65,9 +65,10 @@ const atOf = (ymd) => {
 export function alertText(ev) {
   const ep = `T${ev.season}·E${ev.episode}`;
   const named = ev.name && !/^(episodio|episode|capítulo)\s*\d+$/i.test(ev.name.trim()) ? `: «${ev.name}»` : "";
-  if (ev.kind === "series") return { title: ev.item.title, body: `Hoy se estrena (${ep})${named}` };
-  if (ev.kind === "season") return { title: ev.item.title, body: `Vuelve con la temporada ${ev.season}: hoy sale el ${ep}` };
-  return { title: ev.item.title, body: `Hoy sale el ${ep}${named}` };
+  const title = ev.title || ev.item.title;
+  if (ev.kind === "series") return { title, body: `Hoy se estrena (${ep})${named}` };
+  if (ev.kind === "season") return { title, body: `Vuelve con la temporada ${ev.season}: hoy sale el ${ep}` };
+  return { title, body: `Hoy sale el ${ep}${named}` };
 }
 
 /** Qué capítulos merecen aviso (ver arriba). `item`: la serie tal como está ahora. */

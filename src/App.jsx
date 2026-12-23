@@ -8,7 +8,7 @@ import {
 import { seedLibrary, catalog } from "./data.js";
 import {
   checkSeasonUpdates, enrichPosters, freeCacheSpace, fetchClassics, fetchExtras, fetchSeasonDates, fetchTrending, hasBuiltInKey, hasOwnTmdbKey, hydrateTmdbItem, loadPosterCache,
-  loadTmdbKey, posterKey, saveTmdbKey, searchTmdb, fetchStarterPicks, fetchNews, fetchMyEpisodes, dayFromToday,
+  loadTmdbKey, posterKey, saveTmdbKey, searchTmdb, fetchStarterPicks, fetchNews, fetchMyEpisodes, dayFromToday, NOT_MINE,
 } from "./enrich.js";
 import { shareCard, shareRecap } from "./share.js";
 import { buildRecap, recapSeason, recapYear, seenAt } from "./recap.js";
@@ -1786,12 +1786,12 @@ function NewsRow({ ev, badge, badgeCls, owned, bell, onOpen }) {
     >
       <Poster item={ev.item} className="h-16 w-11 shrink-0 rounded-xl" emojiClass="text-xl" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-bold text-snow">{ev.item.title}</span>
+        <span className="block truncate text-sm font-bold text-snow">{ev.title || ev.item.title}</span>
         <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-fog">
           {badge && <span className={`rounded-full px-2 py-0.5 font-bold ring-1 ${badgeCls}`}>{badge}</span>}
-          {platformFirst && <span className="font-semibold text-snow">{ev.provider}</span>}
-          {when && <span className={when === "Hoy" ? "font-bold text-mint" : ""}>{platformFirst ? `· ${when}` : when}</span>}
-          {ev.provider && !platformFirst && <span>· {ev.provider}</span>}
+          {platformFirst && <span className="whitespace-nowrap font-semibold text-snow">{ev.provider}</span>}
+          {when && <span className={`whitespace-nowrap ${when === "Hoy" ? "font-bold text-mint" : ""}`}>{platformFirst ? `· ${when}` : when}</span>}
+          {ev.provider && !platformFirst && <span className="whitespace-nowrap">· {ev.provider}</span>}
         </span>
       </span>
       {owned && (
@@ -1835,8 +1835,13 @@ function NewsView({ lib, tmdbKey, alerts, onOpen, onClose }) {
 
   const ownedOf = (item) => lib.find((i) => sameItem(i, item));
   const week = dayFromToday(7);
-  const seriesWeek = news?.series.filter((e) => e.date <= week) || [];
-  const seriesSoon = news?.series.filter((e) => e.date > week) || [];
+  // en los estrenos sale TODO, también lo que marcaste como «No me interesa» (con su
+  // etiqueta): igual luego apetece. Si la búsqueda general no lo trae, se añade aquí.
+  const yours = mine?.filter((e) => !NOT_MINE.includes((lib.find((i) => i.id === e.item.id) || e.item).status));
+  const rest = mine?.filter((e) => !yours.includes(e) && !news?.series.some((n) => n.item.tmdbId === e.item.tmdbId && n.season === e.season)) || [];
+  const premieres = news ? [...news.series, ...rest].sort((a, b) => a.date.localeCompare(b.date)) : [];
+  const seriesWeek = premieres.filter((e) => e.date <= week);
+  const seriesSoon = premieres.filter((e) => e.date > week);
   const row = (ev, i, badge, owned = ownedOf(ev.item), bell = null) => (
     <NewsRow
       key={`${ev.item.tmdbId || ev.item.id}-${ev.date}-${i}`}
@@ -1850,9 +1855,9 @@ function NewsView({ lib, tmdbKey, alerts, onOpen, onClose }) {
   );
   const seriesRow = (ev, i) => {
     const b = NEWS_BADGE[ev.kind];
-    const yours = mine?.includes(ev); // en «De tus series» ya se sabe que es tuya
-    const text = ev.kind === "season" && yours ? `Vuelve · T${ev.season}` : b.text(ev);
-    if (!yours) return row(ev, i, { text, cls: b.cls });
+    const own = yours?.includes(ev); // en «De tus series» ya se sabe que es tuya
+    const text = ev.kind === "season" && own ? `Vuelve · T${ev.season}` : b.text(ev);
+    if (!own) return row(ev, i, { text, cls: b.cls });
     // la campana dice la verdad: encendida solo si de este capítulo se avisa
     const now = lib.find((it) => it.id === ev.item.id) || ev.item;
     const on = alertWorthy(ev, now);
@@ -1908,8 +1913,8 @@ function NewsView({ lib, tmdbKey, alerts, onOpen, onClose }) {
         )}
 
         {tab === "series" && (
-          <NewsSection title="De tus series" hint={alerts?.on ? "toca la campana: 🔔 avisa · 🔕 no" : "última semana y próximas"} count={mine?.length ?? 1}>
-            {mine ? mine.map(seriesRow) : <div className="h-[84px] animate-pulse rounded-2xl bg-panel" />}
+          <NewsSection title="De tus series" hint={alerts?.on ? "toca la campana: 🔔 avisa · 🔕 no" : "última semana y próximas"} count={yours?.length ?? 1}>
+            {yours ? yours.map(seriesRow) : <div className="h-[84px] animate-pulse rounded-2xl bg-panel" />}
           </NewsSection>
         )}
 

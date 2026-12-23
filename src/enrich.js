@@ -204,11 +204,13 @@ export async function hydrateTmdbItem(result, apiKey) {
       .filter((s) => s.season_number > 0 && s.episode_count > 0)
       .map((s) => ({ eps: s.episode_count, watched: 0 }));
     const genre = (j.genres || []).slice(0, 2).map((g) => g.name).join(" · ");
-    return { ...result, genre: genre || result.genre, seasons: seasons.length ? seasons : [{ eps: 8, watched: 0 }] };
+    const title = await readableTitle("tv", result.tmdbId, result.title, apiKey);
+    return { ...result, title, genre: genre || result.genre, seasons: seasons.length ? seasons : [{ eps: 8, watched: 0 }] };
   }
   const j = await getJSON(`https://api.themoviedb.org/3/movie/${result.tmdbId}?${q}`);
   const genre = (j.genres || []).slice(0, 2).map((g) => g.name).join(" · ");
-  return { ...result, genre: genre || result.genre, runtime: j.runtime || undefined };
+  const title = await readableTitle("movie", result.tmdbId, result.title, apiKey);
+  return { ...result, title, genre: genre || result.genre, runtime: j.runtime || undefined };
 }
 
 /* ---------- extras de ficha: plataformas, reparto, dirección y tráiler ---------- */
@@ -343,15 +345,18 @@ export async function checkSeasonUpdates(items, apiKey, onFound) {
 
 /* ---------- Novedades: estrenos de series y pelis (y lo que sale de tus series) ----------
    Idea del usuario: «ya no sé qué series hay o qué sale». Todo de TMDB, en España:
-   - Series: temporadas que se estrenan entre hace 7 días y dentro de 45 (la fecha de
-     cada temporada viene en la ficha de la serie, así que cuenta aunque ya vaya por el
-     capítulo 3), quitando realities, programas, noticias y culebrones.
+   - Series: lo que se estrena entre hace 7 días y dentro de 45, sin realities,
+     programas, noticias ni culebrones. Se pregunta por separado por las series NUEVAS
+     (por su fecha de estreno) y por las que emiten y se pueden ver en España, de donde
+     salen las temporadas nuevas. (Hasta la 1.13 se miraban solo las 24 más populares
+     con algún capítulo esos días: las semanales y diarias copaban la lista y se
+     perdían casi todos los estrenos; el usuario echó en falta «Harry Potter».)
    - Pelis: estrenos en cines de España, llegadas a plataformas de suscripción en
      España y próximos estrenos en cines, con su fecha española.
    - Tus series: el último capítulo emitido y el siguiente de cada serie que sigues.
    Caché de 6 h para lo general y por serie para lo tuyo (las terminadas, 30 días). */
 
-const NEWS_CACHE = "butaca:news:v1";
+const NEWS_CACHE = "butaca:news:v2"; // v2: 1.14, estrenos buscados de otra forma
 const AIRING_CACHE = "butaca:airing:v1";
 const NOISE_TV = "10763,10764,10766,10767"; // noticias, realities, culebrones, programas
 
@@ -363,8 +368,38 @@ export function dayFromToday(n = 0) {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
-const tmdbGet = (path, apiKey, params = {}) =>
-  getJSON(`https://api.themoviedb.org/3/${path}?${new URLSearchParams({ api_key: apiKey, language: "es-ES", ...params })}`);
+/* TMDB admite unas 40 peticiones por segundo y Novedades hace más de 100 al abrirse:
+   van en fila, 8 a la vez, y si aun así responde «demasiadas» (429) se espera y se
+   repite. Sin esto, las que rebotaban eran series que faltaban en la lista. */
+let inFlight = 0;
+const queue = [];
+async function inLine(fn) {
+  if (inFlight >= 8) await new Promise((go) => queue.push(go));
+  inFlight++;
+  try { return await fn(); } finally { inFlight--; queue.shift()?.(); }
+}
+
+const tmdbGet = (path, apiKey, params = {}) => inLine(async () => {
+  const url = `https://api.themoviedb.org/3/${path}?${new URLSearchParams({ api_key: apiKey, language: "es-ES", ...params })}`;
+  for (let tries = 0; ; tries++) {
+    const r = await fetch(url);
+    if (r.ok) return r.json();
+    if (r.status !== 429 || tries >= 3) throw new Error(`HTTP ${r.status}`);
+    await new Promise((ok) => setTimeout(ok, (Number(r.headers.get("retry-after")) || tries + 1) * 1000));
+  }
+});
+
+/** Título legible: si TMDB no lo tiene en español y viene en hindi, coreano…, el inglés
+    (que suele ser el internacional). Si tampoco hay, el original. */
+const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/u;
+async function readableTitle(kind, id, title, apiKey) {
+  if (!title || !OTHER_SCRIPT.test(title)) return title;
+  try {
+    const j = await tmdbGet(`${kind}/${id}`, apiKey, { language: "en-US" });
+    const en = j.name || j.title;
+    return en && !OTHER_SCRIPT.test(en) ? en : title;
+  } catch { return title; }
+}
 
 /** Como Promise.all, pero de n en n (para no ametrallar a TMDB). */
 async function inBatches(list, n, fn) {
@@ -384,7 +419,17 @@ function providerES(j, kinds = ["flatrate"]) {
   const es = j?.["watch/providers"]?.results?.ES || {};
   const list = kinds.map((k) => es[k]).find((l) => l?.length) || [];
   const rank = (p) => (/(amazon|apple tv).* channel|with ads|con anuncios/i.test(p.provider_name) ? 1e4 : 0) + (p.display_priority ?? 999);
-  return [...list].sort((a, b) => rank(a) - rank(b))[0]?.provider_name || "";
+  return shortPlatform([...list].sort((a, b) => rank(a) - rank(b))[0]?.provider_name || "");
+}
+
+/** «MGM Plus Amazon Channel» → «MGM+ en Prime»: que quepa en la fila junto a la fecha. */
+function shortPlatform(name) {
+  return name
+    .replace(/ (standard )?(with ads|con anuncios)$/i, "")
+    .replace(/ Amazon Channel$/i, " en Prime").replace(/ Apple TV Channel$/i, " en Apple TV")
+    .replace(/^Amazon Prime Video/i, "Prime Video")
+    .replace(/^Movistar Plus\+.*$/i, "Movistar Plus+")
+    .replace(/^(MGM|Disney|Paramount) Plus\b/i, "$1+");
 }
 const SERIES_KINDS = ["flatrate", "free", "ads"]; // en series cuentan RTVE Play y similares
 const shortSynopsis = (item) => (item.synopsis?.length > 600 ? { ...item, synopsis: `${item.synopsis.slice(0, 600).trimEnd()}…` } : item);
@@ -399,31 +444,31 @@ function uniqueById(results) {
 async function newsSeries(apiKey, trouble) {
   const from = dayFromToday(-7);
   const to = dayFromToday(45);
-  const pages = await Promise.all([1, 2].map((page) =>
+  const inWindow = (d) => !!d && d >= from && d <= to;
+  const search = (pages, params) => Promise.all(pages.map((page) =>
     tmdbGet("discover/tv", apiKey, {
-      sort_by: "popularity.desc", "air_date.gte": from, "air_date.lte": to,
-      without_genres: NOISE_TV, include_adult: "false", page: String(page),
-    }).then((j) => j.results || []).catch(() => { trouble.n++; return []; })));
-  const candidates = uniqueById(pages.flat()).slice(0, 24);
-  const details = await inBatches(candidates, 4, (r) =>
-    tmdbGet(`tv/${r.id}`, apiKey, { append_to_response: "watch/providers" }).catch(() => { trouble.n++; return null; }));
-  const events = [];
-  candidates.forEach((r, i) => {
-    const j = details[i];
-    if (!j) return;
-    for (const season of j.seasons || []) {
-      if (season.season_number < 1 || !season.air_date) continue;
-      if (season.air_date < from || season.air_date > to) continue;
-      events.push({
-        item: shortSynopsis(mapTmdbResult({ ...r, media_type: "tv" })),
-        date: season.air_date,
-        season: season.season_number,
-        kind: season.season_number === 1 ? "series" : "season",
-        provider: providerES(j, SERIES_KINDS),
-      });
-    }
+      sort_by: "popularity.desc", without_genres: NOISE_TV, include_adult: "false", page: String(page), ...params,
+    }).then((j) => j.results || []).catch(() => { trouble.n++; return []; }))).then((all) => all.flat());
+  const [brandNew, onAir] = await Promise.all([
+    // series nuevas: aún sin plataforma conocida muchas veces, así que no se les exige
+    search([1, 2], { "first_air_date.gte": from, "first_air_date.lte": to }),
+    // las que emiten y se pueden ver aquí: entre ellas, las que estrenan temporada
+    search([1, 2, 3], { "air_date.gte": from, "air_date.lte": to, watch_region: "ES", with_watch_monetization_types: "flatrate|free|ads" }),
+  ]);
+  const candidates = uniqueById([...brandNew, ...onAir]);
+  const found = await inBatches(candidates, 8, async (r) => {
+    const j = await tmdbGet(`tv/${r.id}`, apiKey, { append_to_response: "watch/providers" }).catch(() => { trouble.n++; return null; });
+    const premieres = (j?.seasons || [])
+      .filter((s) => s.season_number > 0 && inWindow(s.air_date))
+      .map((s) => ({ season: s.season_number, date: s.air_date }));
+    // recién anunciadas: la serie ya tiene fecha pero su primera temporada, todavía no
+    if (!premieres.some((p) => p.season === 1) && inWindow(r.first_air_date)) premieres.push({ season: 1, date: r.first_air_date });
+    if (!premieres.length) return [];
+    const base = shortSynopsis(mapTmdbResult({ ...r, media_type: "tv" }));
+    const item = { ...base, title: await readableTitle("tv", r.id, base.title, apiKey) };
+    return premieres.map((p) => ({ item, ...p, kind: p.season === 1 ? "series" : "season", provider: providerES(j, SERIES_KINDS) }));
   });
-  return events.sort((a, b) => a.date.localeCompare(b.date));
+  return found.flat().sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /** Fecha de estreno EN ESPAÑA de unos tipos (3 cines, 2 limitado, 4 digital) dentro de
@@ -445,8 +490,9 @@ async function movieList(apiKey, trouble, params, types, take = 12) {
   const candidates = uniqueById(j.results || []).slice(0, take);
   const details = await inBatches(candidates, 4, (r) =>
     tmdbGet(`movie/${r.id}`, apiKey, { append_to_response: "release_dates,watch/providers" }).catch(() => { trouble.n++; return null; }));
+  const titles = await inBatches(candidates, 4, (r) => readableTitle("movie", r.id, r.title, apiKey));
   return candidates.map((r, i) => ({
-    item: shortSynopsis(mapTmdbResult({ ...r, media_type: "movie" })),
+    item: { ...shortSynopsis(mapTmdbResult({ ...r, media_type: "movie" })), title: titles[i] },
     // sin fecha española conocida: la general si cuadra; si no, mejor ninguna que una falsa
     date: spanishDate(details[i], types, from, to) || (r.release_date >= from && r.release_date <= to ? r.release_date : ""),
     provider: providerES(details[i]),
@@ -486,20 +532,25 @@ export async function fetchNews(apiKey, { force = false } = {}) {
   return data;
 }
 
+export const NOT_MINE = ["dropped", "skipped"];
+
 /** Lo que sale de TUS series: el último capítulo emitido y el siguiente, entre hace 7
     días y dentro de 30. De las que ya viste enteras solo interesa si vuelven (E1 de
-    una temporada nueva); de las que sigues, cada capítulo. */
+    una temporada nueva); de las que sigues, cada capítulo. Las que no te interesan o
+    abandonaste no son «tuyas», pero si se estrenan ahora vienen también, para que
+    Novedades las enseñe con los demás estrenos: ahí sale todo. */
 export async function fetchMyEpisodes(lib, apiKey) {
   let cache;
   try { cache = JSON.parse(localStorage.getItem(AIRING_CACHE)) || {}; } catch { cache = {}; }
   const now = Date.now();
-  const mine = lib.filter((i) => i.type === "series" && i.tmdbId && !["dropped", "skipped"].includes(i.status));
+  const mine = lib.filter((i) => i.type === "series" && i.tmdbId
+    && (!NOT_MINE.includes(i.status) || (i.released || "") >= dayFromToday(-7)));
   const pick = (e) => (e && e.air_date ? { s: e.season_number, e: e.episode_number, air: e.air_date, name: e.name || "" } : null);
   await inBatches(mine, 4, async (it) => {
     const k = `${it.tmdbId}`;
     const entry = cache[k];
-    // (las guardadas antes de que hubiera plataforma se vuelven a pedir)
-    if (entry && entry.on !== undefined && now - entry.ts < (entry.ended ? 30 * 864e5 : 20 * 36e5)) return;
+    // (las guardadas por versiones que no apuntaban el título se vuelven a pedir)
+    if (entry && entry.title !== undefined && now - entry.ts < (entry.ended ? 30 * 864e5 : 20 * 36e5)) return;
     try {
       const j = await tmdbGet(`tv/${it.tmdbId}`, apiKey, { append_to_response: "watch/providers" });
       cache[k] = {
@@ -508,6 +559,7 @@ export async function fetchMyEpisodes(lib, apiKey) {
         last: pick(j.last_episode_to_air),
         next: pick(j.next_episode_to_air),
         on: providerES(j, SERIES_KINDS), // dónde verla en España
+        title: await readableTitle("tv", it.tmdbId, it.title, apiKey),
       };
     } catch { /* sin red: se reintenta la próxima vez */ }
   });
@@ -521,12 +573,12 @@ export async function fetchMyEpisodes(lib, apiKey) {
     for (const ep of [entry.last, entry.next]) {
       if (!ep || ep.air < from || ep.air > to) continue;
       const premiere = ep.e === 1;
-      // ya vista: solo si vuelve (o si le has encendido la campana)
-      if (it.status === "watched" && !premiere && it.alerts !== true) continue;
+      // ya vista: solo si vuelve (o si le has encendido la campana); descartada: igual
+      if ((it.status === "watched" || NOT_MINE.includes(it.status)) && !premiere && it.alerts !== true) continue;
       events.push({
         item: it, date: ep.air, season: ep.s, episode: ep.e, name: ep.name,
         kind: premiere ? (ep.s === 1 ? "series" : "season") : "episode",
-        provider: entry.on || "",
+        provider: entry.on || "", title: entry.title,
       });
     }
   }
