@@ -118,9 +118,9 @@ ok("   otro «atrás»: vuelve a Hoy", (await enHoy()) === 1 && (await sinGuarda
 // ─── 5. Descubrir ───
 await page.getByText("🔥 Descubrir").click();
 await page.waitForTimeout(1200);
-ok("5. Descubrir abierto", (await page.getByRole("button", { name: "Ni con un palo" }).count()) === 1);
+ok("5. Descubrir abierto", (await page.getByRole("button", { name: "No me interesa" }).count()) === 1);
 await atras();
-ok("   «atrás» lo cierra", (await page.getByRole("button", { name: "Ni con un palo" }).count()) === 0 && (await enHoy()) === 1);
+ok("   «atrás» lo cierra", (await page.getByRole("button", { name: "No me interesa" }).count()) === 0 && (await enHoy()) === 1);
 ok("   sin errores de JS", errors.length === 0);
 if (errors.length) console.log(errors);
 

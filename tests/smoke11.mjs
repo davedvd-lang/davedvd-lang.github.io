@@ -65,7 +65,7 @@ ok("3ª carta: de nuevo del trending (Eco Azul)", (await topTitle()) === "Eco Az
 ok("aviso «queda 1»", (await page.getByText("queda 1", { exact: false }).count()) > 0);
 
 // 2. última decisión de la tanda ⇒ la sala cierra 12 h
-await page.getByRole("button", { name: "Ni con un palo" }).click();
+await page.getByRole("button", { name: "No me interesa" }).click();
 await page.waitForTimeout(700);
 ok("pantalla «La sala cierra un rato»", (await page.getByText("La sala cierra un rato").count()) > 0);
 ok("con la hora de reapertura (~12 h)", (await page.getByText(/Reabre en ~\d+ h/).count()) > 0);

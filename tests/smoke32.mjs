@@ -100,7 +100,7 @@ const tarjeta = (page) => page.getByText(/^✨ Tu 2\d{3}/);
   ok("   géneros: «Lo tuyo es Drama» y nota media", (await txt()).includes("Lo tuyo esDrama") && (await txt()).includes("★ 3,5"));
   await page.screenshot({ path: "shot32-4.png" });
   await sig();
-  ok("   la que no recomiendas: «Bodrio»", (await txt()).includes("Bodrio") && (await txt()).includes("ni con un palo"));
+  ok("   la que no recomiendas: «Bodrio»", (await txt()).includes("Bodrio") && (await txt()).includes("La que menos te gustó"));
   await page.screenshot({ path: "shot32-5.png" });
   await sig();
   ok("   constancia: 6 días, racha 4, agosto", /6días con Butaca4días seguidos/.test(await txt()) && (await txt()).includes("agosto"));

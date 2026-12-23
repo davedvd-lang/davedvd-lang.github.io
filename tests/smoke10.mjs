@@ -80,7 +80,7 @@ await page.mouse.down();
 await page.mouse.move(box.x + box.width / 2 - 160, box.y + box.height / 2, { steps: 6 });
 await page.mouse.up();
 await page.waitForTimeout(700);
-ok("swipe ⬅ sigue funcionando (Heat descartada)", (await page.getByText("🥢 «Heat»: ni con un palo").count()) > 0);
+ok("swipe ⬅ sigue funcionando (Heat descartada)", (await page.getByText("👎 «Heat»: no me interesa").count()) > 0);
 ok("el arrastre no abrió la ficha", (await page.getByText("Aún no está en tu videoteca").count()) === 0);
 await page.getByRole("button", { name: "Cerrar Descubrir" }).click();
 await page.waitForTimeout(300);

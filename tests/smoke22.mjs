@@ -174,7 +174,7 @@ for (const W of [390, 360]) {
   await page.getByRole("button", { name: "Hoy" }).click();
   await page.getByText("🔥 Descubrir").click();
   await page.waitForTimeout(1500);
-  await page.getByRole("button", { name: "Ni con un palo" }).click();
+  await page.getByRole("button", { name: "No me interesa" }).click();
   await page.waitForTimeout(900);
   const pill = page.getByText(/^quedan \d+$/);
   const box = await pill.boundingBox();

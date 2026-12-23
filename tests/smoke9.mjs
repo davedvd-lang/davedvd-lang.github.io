@@ -1,4 +1,4 @@
-// Regresión: swipe ⬅ «ni con un palo» sobre una SERIE del trending de TMDB.
+// Regresión: swipe ⬅ «no me interesa» sobre una SERIE del trending de TMDB.
 // Antes se guardaba sin `seasons` y el dashboard reventaba en pleno render
 // (app congelada, había que cerrarla y abrirla). Reproduce el caso reportado
 // con «La casa del dragón».
@@ -52,10 +52,10 @@ await page.getByText("🔥 Descubrir").click();
 await page.waitForTimeout(900);
 ok("deck con «La casa del dragón» (serie trending)", (await page.getByRole("dialog").getByText("La casa del dragón").count()) > 0);
 
-// 2. swipe ⬅ (botón «Ni con un palo») sobre la serie: antes esto congelaba la app
-await page.getByRole("button", { name: "Ni con un palo" }).click();
+// 2. swipe ⬅ (botón «No me interesa») sobre la serie: antes esto congelaba la app
+await page.getByRole("button", { name: "No me interesa" }).click();
 await page.waitForTimeout(900);
-ok("toast 🥢 tras descartar la serie", (await page.getByText("🥢 «La casa del dragón»: ni con un palo").count()) > 0);
+ok("toast 👎 tras descartar la serie", (await page.getByText("👎 «La casa del dragón»: no me interesa").count()) > 0);
 ok("sin errores de render tras el swipe", errors.length === 0);
 
 // 3. la app sigue viva: el dashboard de detrás responde
@@ -63,12 +63,12 @@ await page.getByRole("button", { name: "Cerrar Descubrir" }).click();
 await page.waitForTimeout(300);
 ok("dashboard vivo tras cerrar el deck", (await page.getByText("¿Qué toca hoy?").count()) > 0);
 
-// 4. la serie quedó en «Ni con un palo» con sus temporadas reales
+// 4. la serie quedó en «No me interesa» con sus temporadas reales
 await page.getByRole("button", { name: "Series" }).click();
 await page.waitForTimeout(300);
-await page.getByRole("button", { name: /^Ni con un palo/ }).click();
+await page.getByRole("button", { name: /^No me interesa/ }).click();
 await page.waitForTimeout(300);
-ok("«La casa del dragón» en la pestaña Ni con un palo", (await page.getByText("La casa del dragón").count()) > 0);
+ok("«La casa del dragón» en la pestaña No me interesa", (await page.getByText("La casa del dragón").count()) > 0);
 await page.getByText("La casa del dragón").first().click();
 await page.waitForTimeout(400);
 ok("ficha con temporadas hidratadas (T1+T2 = 18 caps)", (await page.getByText("0/18 capítulos · toca el último visto").count()) > 0);

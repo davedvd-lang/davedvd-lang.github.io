@@ -69,7 +69,7 @@ await page.getByRole("button", { name: "Cerrar Descubrir" }).click();
 await page.waitForTimeout(300);
 await page.getByRole("button", { name: "Pelis" }).click();
 await page.waitForTimeout(300);
-for (const tab of [/^Por ver/, /^Ni con un palo/, /^Vistas/]) {
+for (const tab of [/^Por ver/, /^No me interesa/, /^Vistas/]) {
   await page.getByRole("button", { name: tab }).click();
   await page.waitForTimeout(250);
 }

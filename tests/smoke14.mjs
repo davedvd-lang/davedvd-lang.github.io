@@ -71,7 +71,7 @@ for (let i = 0; i < 10; i++) {
   if (t.startsWith("Estreno Fresco")) seen.fresh += 1;
   else if (t.startsWith("Joya de")) seen.classic += 1;
   else seen.other += 1;
-  const btn = page.getByRole("button", { name: "Ni con un palo" });
+  const btn = page.getByRole("button", { name: "No me interesa" });
   if ((await btn.count()) === 0) break;
   await btn.click();
   await page.waitForTimeout(600);

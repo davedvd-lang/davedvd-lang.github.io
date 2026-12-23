@@ -30,7 +30,7 @@ const STATUS = {
   paused: { label: "En pausa", single: "En pausa", icon: Pause },
   watched: { label: "Vistas", single: "Vista", icon: Check },
   dropped: { label: "Abandonadas", single: "Abandonada", icon: Ban },
-  skipped: { label: "Ni con un palo", single: "Ni con un palo", icon: ThumbsDown },
+  skipped: { label: "No me interesa", single: "No me interesa", icon: ThumbsDown },
 };
 
 /* estados ofrecidos por tipo: «En pausa» solo tiene sentido en series */
@@ -615,7 +615,7 @@ function YearRecap({ recap, doubtful, onReview, onShare, onClose }) {
       id: "peor",
       body: (
         <div className="flex flex-col items-center text-center">
-          <p className="text-sm font-bold uppercase tracking-widest text-fog">Y esta, ni con un palo 🥢</p>
+          <p className="text-sm font-bold uppercase tracking-widest text-fog">La que menos te gustó</p>
           <Poster item={recap.worst} className="mt-5 aspect-[2/3] w-[min(46vw,180px)] rotate-[-4deg] rounded-3xl opacity-80 ring-1 ring-line" emojiClass="text-7xl" />
           <h2 className="mt-7 line-clamp-2 text-2xl font-extrabold leading-tight tracking-tight text-snow">{recap.worst.title}</h2>
           <div className="mt-2"><Stars value={recap.worst.rating} /></div>
@@ -856,7 +856,7 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
         >
           <span className="text-left">
             <span className="block text-base font-extrabold tracking-tight text-snow">🔥 Descubrir</span>
-            <span className="mt-0.5 block text-xs text-fog">desliza y decide: 🥢 no · ➕ por ver · ✓ vista</span>
+            <span className="mt-0.5 block text-xs text-fog">desliza y decide: 👎 no · ➕ por ver · ✓ vista</span>
           </span>
           <ChevronRight size={18} className="shrink-0 text-brass" />
         </button>
@@ -1392,7 +1392,7 @@ function DetailSheet({ item, preview = false, alerts, extras, update, onApplyUpd
           {item.status === "skipped" && (
             <p className="flex items-center gap-2 rounded-2xl bg-panel2 p-3.5 text-xs leading-relaxed text-fog ring-1 ring-line">
               <ThumbsDown size={14} className="shrink-0 text-fog" />
-              Ni con un palo 🥢 — no volverá a aparecer en Descubrir ni como sugerencia. Cambia el estado si un día te reconcilias.
+              No te interesa: no volverá a aparecer en Descubrir ni como sugerencia. Puedes cambiar el estado cuando quieras.
             </p>
           )}
 
@@ -1564,7 +1564,7 @@ function OwnedBadge({ item }) {
     <span className="flex shrink-0 flex-col items-end gap-0.5">
       <span className="text-[9px] font-semibold uppercase tracking-wide text-fog/60">en tu videoteca</span>
       <span className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold ring-1 ${BADGE_TONE[item.status] || BADGE_TONE.watching}`}>
-        {item.status === "skipped" ? "🥢 Ni con un palo" : <><Icon size={11} /> {st.single}</>}
+        <Icon size={11} /> {st.single}
         {extra && <span className="font-semibold opacity-80">· {extra}</span>}
       </span>
     </span>
@@ -1723,7 +1723,7 @@ const interleave = (a, b) => {
 };
 
 const SWIPE = {
-  left: { status: "skipped", label: "NI CON UN PALO", emoji: "🥢", color: "#97a3bd" },
+  left: { status: "skipped", label: "NO ME INTERESA", emoji: "👎", color: "#97a3bd" },
   up: { status: "watchlist", label: "POR VER", emoji: "➕", color: "#f4b43e" },
   right: { status: "watched", label: "VISTA", emoji: "✓", color: "#4ade80" },
   // «no sé, hoy no»: no guarda nada — la carta se aparta y ya reaparecerá otro día
@@ -2022,7 +2022,7 @@ function DiscoverDeck({ cards, left, reopenIn, canLoadMore, busy, canUndo, onUnd
           </button>
         </div>
         </div>
-        <p className="mt-1 text-xs text-fog">desliza: 🥢 ni con un palo · ⬆ por ver · ✓ vista · ⬇ otro día</p>
+        <p className="mt-1 text-xs text-fog">desliza: ⬅ no me interesa · ⬆ por ver · ➡ vista · ⬇ otro día</p>
         <p className="text-xs text-fog/70">toca la carta para ver su ficha completa</p>
       </div>
 
@@ -2112,9 +2112,9 @@ function DiscoverDeck({ cards, left, reopenIn, canLoadMore, busy, canUndo, onUnd
 
       {current && left > 0 && (
         <div className="flex items-center justify-center gap-5 px-5 pb-[max(env(safe-area-inset-bottom),20px)] pt-2">
-          <button onClick={() => decideByButton("left")} aria-label="Ni con un palo"
+          <button onClick={() => decideByButton("left")} aria-label="No me interesa"
             className="flex h-14 w-14 items-center justify-center rounded-full bg-panel text-2xl ring-1 ring-line transition-transform active:scale-90">
-            🥢
+            <ThumbsDown size={22} className="text-fog" />
           </button>
           <button onClick={() => decideByButton("down")} aria-label="Otro día"
             className="flex h-12 w-12 items-center justify-center rounded-full bg-panel text-xl ring-1 ring-line transition-transform active:scale-90">
@@ -2875,7 +2875,7 @@ export default function App() {
       if (past) touchDay(); else logActivity(1);
     }
     setLib((L) => [entry, ...L]);
-    if (status === "skipped") say(`🥢 «${entry.title}»: ni con un palo`);
+    if (status === "skipped") say(`👎 «${entry.title}»: no me interesa`);
     else if (status === "watched") sayRate(past ? `✓ «${entry.title}» · ya la habías visto` : `＋ «${entry.title}» en «Vista»`, entry.id, past);
     else say(`＋ «${entry.title}» en «${STATUS[status].single}»`);
     return entry; // lo devuelve para que «deshacer» sepa esperar a que esté guardado

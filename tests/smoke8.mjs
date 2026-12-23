@@ -48,26 +48,26 @@ ok("tarjeta v2 con contenido", readFileSync(await dl.path()).length > 20000);
 await page.getByRole("button", { name: "Cerrar ficha" }).click();
 await page.waitForTimeout(300);
 
-// 2. «ni con un palo» desde la preview del buscador
+// 2. «no me interesa» desde la preview del buscador
 await page.getByRole("button", { name: "Añadir título" }).click();
 await page.waitForTimeout(300);
 await page.getByPlaceholder("Busca una peli o serie…").fill("coherence");
 await page.waitForTimeout(300);
 await page.getByRole("button", { name: "Ver ficha de Coherence" }).click();
 await page.waitForTimeout(500);
-await page.getByRole("button", { name: "Ni con un palo", exact: true }).click();
+await page.getByRole("button", { name: "No me interesa", exact: true }).click();
 await page.waitForTimeout(400);
-ok("toast de adopción en «Ni con un palo»", (await page.getByText(/Ni con un palo/).count()) > 0);
+ok("toast de adopción en «No me interesa»", (await page.getByText(/No me interesa/).count()) > 0);
 await page.getByRole("button", { name: "Cerrar ficha" }).click();
 await page.waitForTimeout(300);
-ok("el buscador la marca 🥢", (await page.getByText("🥢 Ni con un palo").count()) > 0);
+ok("el buscador la marca 👎", (await page.getByText("No me interesa", { exact: true }).count()) > 0);
 await page.getByRole("button", { name: "Cerrar buscador" }).click();
 await page.waitForTimeout(200);
 await page.getByRole("button", { name: "Pelis" }).click();
 await page.waitForTimeout(300);
-await page.getByRole("button", { name: /^Ni con un palo/ }).click();
+await page.getByRole("button", { name: /^No me interesa/ }).click();
 await page.waitForTimeout(300);
-ok("pestaña «Ni con un palo» con Coherence", (await page.getByText("Coherence").count()) > 0);
+ok("pestaña «No me interesa» con Coherence", (await page.getByText("Coherence").count()) > 0);
 await page.screenshot({ path: "shot8-skipped.png" });
 
 // 3. Descubrir sin clave: catálogo local, decidir con botones
@@ -82,7 +82,7 @@ await page.waitForTimeout(500);
 ok(`botón ⬆ añade «${firstTitle}» a Por ver`, (await page.getByText(`«${firstTitle}» en «Por ver»`).count()) > 0);
 await page.screenshot({ path: "shot8-deck.png" });
 
-// 4. swipe real con arrastre (izquierda = ni con un palo)
+// 4. swipe real con arrastre (izquierda = no me interesa)
 const secondTitle = await page.getByRole("dialog").locator("p.text-xl").first().textContent();
 const card = page.getByRole("dialog").locator("div.touch-none").first();
 const box = await card.boundingBox();
@@ -90,12 +90,12 @@ await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 await page.mouse.down();
 await page.mouse.move(box.x + box.width / 2 - 60, box.y + box.height / 2, { steps: 5 });
 await page.waitForTimeout(100);
-const labelShown = (await page.getByText("NI CON UN PALO").count()) > 0;
+const labelShown = (await page.getByText("NO ME INTERESA").count()) > 0;
 await page.mouse.move(box.x + box.width / 2 - 160, box.y + box.height / 2, { steps: 5 });
 await page.mouse.up();
 await page.waitForTimeout(600);
-ok("etiqueta 🥢 visible durante el arrastre", labelShown);
-ok(`swipe izquierda descarta «${secondTitle}»`, (await page.getByText(`🥢 «${secondTitle}»: ni con un palo`).count()) > 0);
+ok("etiqueta 👎 visible durante el arrastre", labelShown);
+ok(`swipe izquierda descarta «${secondTitle}»`, (await page.getByText(`👎 «${secondTitle}»: no me interesa`).count()) > 0);
 
 // 5. con TMDB: trending en el deck y swipe derecha = vista
 await page.getByRole("button", { name: "Cerrar Descubrir" }).click();

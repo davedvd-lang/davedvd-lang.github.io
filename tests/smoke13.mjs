@@ -90,7 +90,7 @@ for (let i = 0; i < 3; i++) {
   const t = await topTitle(); // ahora toca una clásica
   if (t?.startsWith("Joya de")) classics.push(t);
   if (classics.length === 2) break;
-  await page.getByRole("button", { name: "Ni con un palo" }).click(); // descarta la clásica
+  await page.getByRole("button", { name: "No me interesa" }).click(); // descarta la clásica
   await page.waitForTimeout(700);
 }
 ok(`dos clásicas de décadas distintas (${classics.join(" vs ")})`, classics.length === 2 && classics[0] !== classics[1]);
