@@ -1447,8 +1447,11 @@ function BellButton({ title, on, onToggle }) {
   );
 }
 
+/* En series la plataforma va entre la temporada y el día (petición del usuario: «de un
+   vistazo, lo que quiero ver y dónde»); en pelis ese sitio ya dice Cines/Streaming. */
 function NewsRow({ ev, badge, badgeCls, owned, bell, onOpen }) {
   const when = whenLabel(ev.date);
+  const platformFirst = ev.item.type === "series" && ev.provider;
   return (
     <div className="flex items-center rounded-2xl bg-panel ring-1 ring-line">
     <button
@@ -1460,8 +1463,9 @@ function NewsRow({ ev, badge, badgeCls, owned, bell, onOpen }) {
         <span className="block truncate text-sm font-bold text-snow">{ev.item.title}</span>
         <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-fog">
           {badge && <span className={`rounded-full px-2 py-0.5 font-bold ring-1 ${badgeCls}`}>{badge}</span>}
-          {when && <span className={when === "Hoy" ? "font-bold text-mint" : ""}>{when}</span>}
-          {ev.provider && <span>· {ev.provider}</span>}
+          {platformFirst && <span className="font-semibold text-snow">{ev.provider}</span>}
+          {when && <span className={when === "Hoy" ? "font-bold text-mint" : ""}>{platformFirst ? `· ${when}` : when}</span>}
+          {ev.provider && !platformFirst && <span>· {ev.provider}</span>}
         </span>
       </span>
       {owned && (

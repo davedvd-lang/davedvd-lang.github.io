@@ -18,6 +18,7 @@ const ok = (label, cond) => { if (!cond) fallos++; console.log(`${cond ? "✓" :
 const tvResult = (id, name, poster = `/t${id}.jpg`) => ({ id, name, first_air_date: "2026-01-01", overview: `Sinopsis de ${name}.`, vote_average: 8, poster_path: poster });
 const DISCOVER_TV = [tvResult(1001, "Materia oscura"), tvResult(1002, "The Bear"), tvResult(1003, "Lejana"), tvResult(1004, "Vieja"), tvResult(1005, "Sin Carátula", null)];
 const flat = (name) => ({ "watch/providers": { results: { ES: { flatrate: [{ provider_name: name }] } } } });
+const es = (kinds) => ({ "watch/providers": { results: { US: { flatrate: [{ provider_name: "Hulu", display_priority: 0 }] }, ES: kinds } } });
 const TV = {
   1001: { status: "Returning Series", seasons: [{ season_number: 1, air_date: "2026-12-19" }], ...flat("Apple TV+") },
   1002: { status: "Returning Series", seasons: [{ season_number: 0, air_date: "2020-01-01" }, { season_number: 1, air_date: "2022-06-23" }, { season_number: 4, air_date: "2026-12-15" }],
@@ -25,9 +26,12 @@ const TV = {
   1003: { status: "In Production", seasons: [{ season_number: 1, air_date: "2027-01-20" }] },
   1004: { status: "Ended", seasons: [{ season_number: 1, air_date: "2019-01-01" }, { season_number: 2, air_date: "2021-03-01" }] },
   95396: { status: "Returning Series", last_episode_to_air: { season_number: 2, episode_number: 3, air_date: "2026-12-11" },
-    next_episode_to_air: { season_number: 2, episode_number: 4, air_date: "2026-12-18" } },
+    next_episode_to_air: { season_number: 2, episode_number: 4, air_date: "2026-12-18" },
+    // la principal, no la primera de la lista ni una variante
+    ...es({ flatrate: [{ provider_name: "Apple TV Plus Amazon Channel", display_priority: 1 }, { provider_name: "Otra", display_priority: 40 }, { provider_name: "Apple TV+", display_priority: 9 }] }) },
   67070: { status: "Returning Series", last_episode_to_air: { season_number: 2, episode_number: 6, air_date: "2019-04-08" },
-    next_episode_to_air: { season_number: 3, episode_number: 1, air_date: "2027-01-05" } },
+    next_episode_to_air: { season_number: 3, episode_number: 1, air_date: "2027-01-05" },
+    ...es({ ads: [{ provider_name: "RTVE Play", display_priority: 5 }] }) }, // sin suscripción: la gratuita
   70523: { status: "Ended", last_episode_to_air: { season_number: 3, episode_number: 8, air_date: "2020-06-27" }, next_episode_to_air: null },
 };
 const movie = (id, title, release = "2026-12-01") => ({ id, title, release_date: release, overview: `Sinopsis de ${title}.`, vote_average: 7, poster_path: `/m${id}.jpg` });
@@ -99,7 +103,9 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 await page.clock.setFixedTime(new Date("2026-12-17T12:00:00"));
 await page.goto(FILE_URL);
-await page.evaluate((lib) => { localStorage.setItem("butaca:lib:v1", JSON.stringify(lib)); localStorage.setItem("butaca:welcome:v1", "1"); }, LIB);
+await page.evaluate((lib) => { localStorage.setItem("butaca:lib:v1", JSON.stringify(lib)); localStorage.setItem("butaca:welcome:v1", "1");
+  // ficha guardada por la 1.9, aún sin plataforma: debe pedirse otra vez, no esperar 20 h
+  localStorage.setItem("butaca:airing:v1", JSON.stringify({ 95396: { ts: new Date("2026-12-17T11:00:00").getTime(), ended: false, last: null, next: null } })); }, LIB);
 await page.reload();
 await page.waitForTimeout(700);
 ok("1. en Hoy, el botón «🗓️ Novedades»", (await page.getByText("🗓️ Novedades").count()) === 1);
@@ -111,18 +117,19 @@ ok("   pide series con capítulos en [hace 7 días, +45] y sin realities/program
 
 const tuyas = dlg.getByRole("region", { name: "De tus series" });
 const t = (await tuyas.textContent()) || "";
-ok("   De tus series: Severance T2·E4 sale «Mañana»", /SeveranceT2·E4Mañana/.test(t.replace(/\s/g, "")));
-ok("   …y T2·E3 salió el «vie 11»", /SeveranceT2·E3vie11/.test(t.replace(/\s/g, "")));
-ok("   Fleabag (ya vista) vuelve: «Vuelve · T3» el 5 ene", /FleabagVuelve·T35ene/.test(t.replace(/\s/g, "")));
+ok("   De tus series: «Severance · T2·E4 · Apple TV+ · Mañana» (plataforma entre temporada y día)", t.replace(/\s/g, "").includes("SeveranceT2·E4AppleTV+·Mañana"));
+ok("   …y T2·E3 salió el «vie 11»", t.replace(/\s/g, "").includes("SeveranceT2·E3AppleTV+·vie11"));
+ok("   Fleabag (ya vista) vuelve: «Vuelve · T3» el 5 ene, en RTVE Play (gratis)", t.replace(/\s/g, "").includes("FleabagVuelve·T3RTVEPlay·5ene"));
+ok("   la principal: ni variantes «Channel» ni las de otro país", !/Channel|Otra|Hulu/.test(t));
 ok("   The Bear (vista) también vuelve: «Vuelve · T4»", t.replace(/\s/g, "").includes("TheBearVuelve·T4"));
 ok("   Dark (terminada) no sale", !t.includes("Dark"));
 
 const semana = dlg.getByRole("region", { name: "Estrenos de esta semana" });
 const s = ((await semana.textContent()) || "").replace(/\s/g, "");
-ok("   Esta semana: «Materia oscura · Serie nueva · sáb 19 · Apple TV+»", s.includes("MateriaoscuraSerienuevasáb19·AppleTV+"));
-ok("   The Bear: «Temporada 4 · mar 15 · Disney Plus» y marcada como tuya", s.includes("TheBearTemporada4mar15·DisneyPlus") && /TheBear.*Vista/.test(s));
+ok("   Esta semana: «Materia oscura · Serie nueva · Apple TV+ · sáb 19»", s.includes("MateriaoscuraSerienuevaAppleTV+·sáb19"));
+ok("   The Bear: «Temporada 4 · Disney Plus · mar 15» y marcada como tuya", s.includes("TheBearTemporada4DisneyPlus·mar15") && /TheBear.*Vista/.test(s));
 const pronto = ((await dlg.getByRole("region", { name: "Próximamente", exact: true }).textContent()) || "").replace(/\s/g, "");
-ok("   Próximamente: Lejana, el 20 ene", pronto.includes("LejanaSerienueva20ene"));
+ok("   Próximamente: Lejana, el 20 ene (sin plataforma conocida, no se inventa)", pronto.includes("LejanaSerienueva20ene"));
 const todo = (await dlg.textContent()) || "";
 ok("   sin la vieja ni la que no tiene carátula", !todo.includes("Vieja") && !todo.includes("Sin Carátula"));
 await page.screenshot({ path: "shot28-series.png" });

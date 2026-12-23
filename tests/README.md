@@ -52,4 +52,4 @@ cuando (≈1 de cada 10) el Chromium de pruebas pierde escrituras de localStorag
 recargar una página `file://`: tras `page.reload()` vuelve la cuota y la videoteca
 del principio. Pasa igual en versiones anteriores al botón «atrás» (comprobado con la
 1.4 el 2026-12-20), así que es del entorno de pruebas, no de la app. Si falla solo
-eso, repítelo.
+eso, repítelo. (También se ha visto una vez en smoke25, «al reabrir, ni bienvenida…».)

@@ -377,7 +377,16 @@ async function inBatches(list, n, fn) {
   return out;
 }
 
-const providerES = (j) => j?.["watch/providers"]?.results?.ES?.flatrate?.[0]?.provider_name || "";
+/** La plataforma PRINCIPAL en España ("" si no hay): la de más peso según JustWatch,
+    dejando para el final las variantes («Netflix Standard with Ads», «Crunchyroll
+    Amazon Channel»). `kinds`: suscripción y, si se pide, gratis o con anuncios. */
+function providerES(j, kinds = ["flatrate"]) {
+  const es = j?.["watch/providers"]?.results?.ES || {};
+  const list = kinds.map((k) => es[k]).find((l) => l?.length) || [];
+  const rank = (p) => (/(amazon|apple tv).* channel|with ads|con anuncios/i.test(p.provider_name) ? 1e4 : 0) + (p.display_priority ?? 999);
+  return [...list].sort((a, b) => rank(a) - rank(b))[0]?.provider_name || "";
+}
+const SERIES_KINDS = ["flatrate", "free", "ads"]; // en series cuentan RTVE Play y similares
 const shortSynopsis = (item) => (item.synopsis?.length > 600 ? { ...item, synopsis: `${item.synopsis.slice(0, 600).trimEnd()}…` } : item);
 
 function uniqueById(results) {
@@ -410,7 +419,7 @@ async function newsSeries(apiKey, trouble) {
         date: season.air_date,
         season: season.season_number,
         kind: season.season_number === 1 ? "series" : "season",
-        provider: providerES(j),
+        provider: providerES(j, SERIES_KINDS),
       });
     }
   });
@@ -489,14 +498,16 @@ export async function fetchMyEpisodes(lib, apiKey) {
   await inBatches(mine, 4, async (it) => {
     const k = `${it.tmdbId}`;
     const entry = cache[k];
-    if (entry && now - entry.ts < (entry.ended ? 30 * 864e5 : 20 * 36e5)) return;
+    // (las guardadas antes de que hubiera plataforma se vuelven a pedir)
+    if (entry && entry.on !== undefined && now - entry.ts < (entry.ended ? 30 * 864e5 : 20 * 36e5)) return;
     try {
-      const j = await tmdbGet(`tv/${it.tmdbId}`, apiKey);
+      const j = await tmdbGet(`tv/${it.tmdbId}`, apiKey, { append_to_response: "watch/providers" });
       cache[k] = {
         ts: now,
         ended: ["Ended", "Canceled"].includes(j.status),
         last: pick(j.last_episode_to_air),
         next: pick(j.next_episode_to_air),
+        on: providerES(j, SERIES_KINDS), // dónde verla en España
       };
     } catch { /* sin red: se reintenta la próxima vez */ }
   });
@@ -515,6 +526,7 @@ export async function fetchMyEpisodes(lib, apiKey) {
       events.push({
         item: it, date: ep.air, season: ep.s, episode: ep.e, name: ep.name,
         kind: premiere ? (ep.s === 1 ? "series" : "season") : "episode",
+        provider: entry.on || "",
       });
     }
   }
