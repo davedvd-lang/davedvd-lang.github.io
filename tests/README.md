@@ -47,6 +47,7 @@ ajusta `executablePath` al principio de cada script si tu Chromium no está en
 | smoke29.mjs | avisos de capítulos: apagados por defecto, permiso, qué se programa (y qué no), reprogramar sin duplicados, tocar el aviso, apagar, permiso denegado, web |
 | smoke30.mjs | **el camino real de Android** (puente nativo auténtico, `android-bridge.mjs`): avisos, permiso retirado, tocar un aviso, botón atrás, copia de seguridad, compartir y exportar |
 | smoke31.mjs | lo que ves ahora frente a lo que ya habías visto: Descubrir sin fecha, cambiar cuándo la viste, repaso de las antiguas, Vistas en dos grupos, Stats y racha |
+| smoke34.mjs | los fallos vistos en las capturas reales: «undefined min», «1 temporadas», títulos en coreano y géneros en inglés ya guardados, carrusel cortado, la hora sobre las carátulas, el día suelto en Novedades |
 | smoke33.mjs | copia semanal en Google Drive por el puente real, con un Drive de mentira compartido entre un móvil y una tablet: activar, cada 7 días, llave caducada, sin red, lleno, permiso retirado, no pisar la buena, recuperar |
 | smoke32.mjs | Tu año en Butaca: qué cuenta y qué no, elegir peli/serie del año, repasar antes, imagen para compartir, enero/octubre, móvil pequeño |
 

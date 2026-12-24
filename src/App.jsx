@@ -8,7 +8,7 @@ import {
 import { seedLibrary, catalog } from "./data.js";
 import {
   checkSeasonUpdates, enrichPosters, freeCacheSpace, fetchClassics, fetchExtras, fetchSeasonDates, fetchTrending, hasBuiltInKey, hasOwnTmdbKey, hydrateTmdbItem, loadPosterCache,
-  loadTmdbKey, posterKey, saveTmdbKey, searchTmdb, fetchStarterPicks, fetchNews, fetchMyEpisodes, dayFromToday, NOT_MINE,
+  loadTmdbKey, posterKey, saveTmdbKey, searchTmdb, fetchStarterPicks, fetchNews, fetchMyEpisodes, dayFromToday, NOT_MINE, genreES, readableTitles,
 } from "./enrich.js";
 import { shareCard, shareRecap } from "./share.js";
 import { buildRecap, recapSeason, recapYear, seenAt } from "./recap.js";
@@ -101,6 +101,20 @@ function withLastEpisode(i, seasonIdx, ep) {
     si < seasonIdx ? { ...s, watched: s.eps } : si === seasonIdx ? { ...s, watched: target } : { ...s, watched: 0 }
   );
   return { ...i, seasons };
+}
+
+/** ¿Aún no se ha estrenado? (solo si TMDB nos dio la fecha completa) */
+const notOutYet = (it) => (it.released || "") > dayFromToday(0);
+
+/** «148 min», «3 temporadas» o, si aún no ha salido, «9 jul 2027». Vacío si no se sabe:
+    TMDB no da la duración de una peli hasta que está cerca, y salía «undefined min». */
+function lengthLabel(it) {
+  if (notOutYet(it)) {
+    const [y, m, d] = it.released.split("-").map(Number);
+    return `sale el ${new Date(y, m - 1, d).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" }).replace(".", "")}`;
+  }
+  if (it.type === "movie") return it.runtime ? `${it.runtime} min` : "";
+  return it.seasons?.length ? plural(it.seasons.length, "temporada", "temporadas") : "";
 }
 
 /** Duración estimada para ordenar: minutos de peli o total de la serie. */
@@ -719,7 +733,7 @@ function WatchingCard({ item, onAdvance, onOpen }) {
           <p className="truncate text-base font-bold text-snow">{item.title}</p>
           <p className="mt-0.5 flex items-center gap-1.5 text-xs text-fog">
             {isSeries ? <Tv size={12} /> : <Film size={12} />}
-            {isSeries ? `${prog.seen}/${prog.total} caps · ${prog.pct}%` : `${item.runtime} min · película`}
+            {isSeries ? `${prog.seen}/${prog.total} caps · ${prog.pct}%` : [item.runtime && `${item.runtime} min`, "película"].filter(Boolean).join(" · ")}
           </p>
           {isSeries && <ProgressBar pct={prog.pct} className="mt-2.5" />}
         </div>
@@ -746,7 +760,7 @@ function TonightRow({ item, onStart, onOpen }) {
         <div className="min-w-0">
           <p className="truncate text-sm font-bold text-snow">{item.title}</p>
           <p className="truncate text-xs text-fog">
-            {item.type === "movie" ? `${item.runtime} min` : `${item.seasons.length} temporadas`} · {item.genre}
+            {[lengthLabel(item), item.genre].filter(Boolean).join(" · ")}
           </p>
         </div>
       </button>
@@ -764,6 +778,9 @@ function TonightRow({ item, onStart, onOpen }) {
 function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, onPaused, onSurprise, onDiscover, onQuickStart, onNews, recap, drive }) {
   const watching = lib.filter((i) => i.status === "watching");
   const watchlist = lib.filter((i) => i.status === "watchlist");
+  // «Para esta noche»: lo que ya se puede ver (si todo está por estrenar, eso con su fecha)
+  const outNow = watchlist.filter((i) => !notOutYet(i));
+  const tonight = (outNow.length ? outNow : watchlist).slice(0, 4);
   // las que has visto de verdad, por cuándo las viste (no por cuándo las apuntaste)
   const watched = lib.filter((i) => i.status === "watched" && seenAt(i)).sort((a, b) => seenAt(b) - seenAt(a));
   const paused = lib.filter((i) => i.status === "paused");
@@ -845,7 +862,7 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
             Nada en curso. Elige algo de tu lista 👇
           </div>
         ) : (
-          <div className="flex snap-x snap-mandatory gap-3 overflow-x-auto px-5 pb-1 no-scrollbar">
+          <div className="flex snap-x snap-mandatory scroll-px-5 gap-3 overflow-x-auto px-5 pb-1 no-scrollbar">
             {watching.map((it) => (
               <WatchingCard key={it.id} item={it} onAdvance={onAdvance} onOpen={() => onOpen(it.id)} />
             ))}
@@ -903,7 +920,7 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
           </button>
         </div>
         <div className="space-y-2.5">
-          {watchlist.slice(0, 4).map((it) => (
+          {tonight.map((it) => (
             <TonightRow key={it.id} item={it} onStart={onStart} onOpen={() => onOpen(it.id)} />
           ))}
           {watchlist.length === 0 && (
@@ -1089,7 +1106,7 @@ function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResu
                   </div>
                   <p className="mt-1.5 truncate text-xs font-bold text-snow">{it.title}</p>
                   <p className="truncate text-[10px] text-fog">
-                    {it.year}{it.type === "movie" && sort === "duration" ? ` · ${it.runtime} min`
+                    {it.year}{it.type === "movie" && sort === "duration" ? (it.runtime ? ` · ${it.runtime} min` : "")
                       : tab === "watched" && seenAt(it) ? ` · vista ${seenShort(it)}` : ""}
                   </p>
                 </button>
@@ -1806,13 +1823,16 @@ function NewsRow({ ev, badge, badgeCls, owned, bell, onOpen }) {
         <span className="block truncate text-sm font-bold text-snow">{ev.title || ev.item.title}</span>
         <span className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-fog">
           {badge && <span className={`rounded-full px-2 py-0.5 font-bold ring-1 ${badgeCls}`}>{badge}</span>}
-          {platformFirst && <span className="whitespace-nowrap font-semibold text-snow">{ev.provider}</span>}
-          {when && <span className={`whitespace-nowrap ${when === "Hoy" ? "font-bold text-mint" : ""}`}>{platformFirst ? `· ${when}` : when}</span>}
-          {ev.provider && !platformFirst && <span className="whitespace-nowrap">· {ev.provider}</span>}
+          {/* si no caben junto a la temporada, bajan los dos juntos */}
+          <span className="flex min-w-0 max-w-full items-center gap-x-1.5 whitespace-nowrap">
+            {platformFirst && <span className="truncate font-semibold text-snow">{ev.provider}</span>}
+            {when && <span className={`shrink-0 ${when === "Hoy" ? "font-bold text-mint" : ""}`}>{platformFirst ? `· ${when}` : when}</span>}
+            {ev.provider && !platformFirst && <span className="truncate">· {ev.provider}</span>}
+          </span>
         </span>
       </span>
       {owned && (
-        <span className="shrink-0 rounded-full bg-white/5 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-fog ring-1 ring-line">
+        <span className="max-w-[4.5rem] shrink-0 rounded-xl bg-white/5 px-2 py-0.5 text-center text-[9px] font-bold uppercase leading-tight tracking-wide text-fog ring-1 ring-line">
           {STATUS[owned.status]?.single || "en tu lista"}
         </span>
       )}
@@ -2754,7 +2774,7 @@ function loadLibrary() {
     const saved = JSON.parse(localStorage.getItem(LIB_KEY));
     if (Array.isArray(saved) && saved.length) {
       nextId = Math.max(nextId, ...saved.map((i) => i.id)) + 1;
-      return saved;
+      return saved.map((i) => (i.genre ? { ...i, genre: genreES(i.genre) } : i));
     }
   } catch { /* datos corruptos: arrancamos de cero */ }
   // videoteca nueva = vacía (los datos de ejemplo confundían: parecían tuyos).
@@ -2836,6 +2856,17 @@ export default function App() {
     checkSeasonUpdates(lib, tmdbKey, (k, seasons) =>
       setUpdates((u) => ({ ...u, [k]: seasons }))
     );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tmdbKey]);
+
+  // los que se guardaron en coreano, japonés, hindi… (antes de la 1.14): su título en inglés
+  useEffect(() => {
+    if (!tmdbKey) return undefined;
+    let alive = true;
+    readableTitles(lib, tmdbKey, (item, title) => {
+      if (alive) setLib((L) => L.map((i) => (i.id === item.id && i.title === item.title ? { ...i, title, img: i.img || posters[posterKey(i)] } : i)));
+    });
+    return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tmdbKey]);
 
@@ -3178,7 +3209,9 @@ export default function App() {
 
   /* ruleta «¿qué veo hoy?»: un candidato al azar de tu «Por ver» */
   const surprise = () => {
-    const pool = lib.filter((i) => i.status === "watchlist");
+    const all = lib.filter((i) => i.status === "watchlist");
+    const out = all.filter((i) => !notOutYet(i)); // nada de proponer algo que sale en 2027
+    const pool = out.length ? out : all;
     if (pool.length === 0) { say("Tu «Por ver» está vacía 🎬"); return; }
     const pick = pool[Math.floor(Math.random() * pool.length)];
     setDetailId(pick.id);
@@ -3444,6 +3477,7 @@ export default function App() {
     const newIds = new Map(valid.map((i, idx) => [i.id, idx + 1]));
     const imported = valid.map((i, idx) => ({
       ...i,
+      genre: i.genre ? genreES(i.genre) : i.genre,
       id: idx + 1,
       poster: i.poster || { from: "#3b4863", to: "#0b0e16", emoji: i.type === "series" ? "📺" : "🎬" },
       seasons: i.type === "series"
@@ -3522,6 +3556,8 @@ export default function App() {
   return (
     <PosterCtx.Provider value={posters}>
     <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-ink text-snow">
+      {/* lo que sube al desplazar no se mezcla con la hora y la batería del móvil */}
+      <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 z-20 h-[env(safe-area-inset-top)] bg-ink" data-testid="status-strip" />
       <main className="flex-1">
         {tab === "home" && (
           <HomeView lib={lib} streak={streakOf(activity)}

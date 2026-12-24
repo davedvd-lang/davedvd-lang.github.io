@@ -55,7 +55,7 @@ function saveCache(key, cache, ttl) {
 /** Borra todo lo prescindible de localStorage. App lo llama si guardar la
     videoteca falla por falta de espacio, y reintenta. */
 export function freeCacheSpace() {
-  for (const k of [EXTRAS_CACHE, SEASON_DATES_CACHE, TVCHECK, POSTER_CACHE, NEWS_CACHE, AIRING_CACHE]) {
+  for (const k of [EXTRAS_CACHE, SEASON_DATES_CACHE, TVCHECK, POSTER_CACHE, NEWS_CACHE, AIRING_CACHE, TITLES_CACHE]) {
     try { localStorage.removeItem(k); } catch { /* nada */ }
   }
 }
@@ -195,6 +195,15 @@ export async function fetchStarterPicks(type, apiKey, page = 1) {
   return out;
 }
 
+/* TMDB, en español, deja en inglés los géneros propios de las series. */
+const GENRES_ES = {
+  "Action & Adventure": "Acción y aventura", "Sci-Fi & Fantasy": "Ciencia ficción y fantasía",
+  "War & Politics": "Bélica y política", Kids: "Infantil", News: "Noticias", Reality: "Telerrealidad",
+  Soap: "Telenovela", Talk: "Entrevistas",
+};
+/** «Sci-Fi & Fantasy · Misterio» → «Ciencia ficción y fantasía · Misterio» */
+export const genreES = (text) => String(text).split(" · ").map((g) => GENRES_ES[g] || g).join(" · ");
+
 /** Completa un resultado de TMDB antes de añadirlo: temporadas/duración y géneros reales. */
 export async function hydrateTmdbItem(result, apiKey) {
   const q = new URLSearchParams({ api_key: apiKey, language: "es-ES" });
@@ -203,12 +212,12 @@ export async function hydrateTmdbItem(result, apiKey) {
     const seasons = (j.seasons || [])
       .filter((s) => s.season_number > 0 && s.episode_count > 0)
       .map((s) => ({ eps: s.episode_count, watched: 0 }));
-    const genre = (j.genres || []).slice(0, 2).map((g) => g.name).join(" · ");
+    const genre = (j.genres || []).slice(0, 2).map((g) => genreES(g.name)).join(" · ");
     const title = await readableTitle("tv", result.tmdbId, result.title, apiKey);
     return { ...result, title, genre: genre || result.genre, seasons: seasons.length ? seasons : [{ eps: 8, watched: 0 }] };
   }
   const j = await getJSON(`https://api.themoviedb.org/3/movie/${result.tmdbId}?${q}`);
-  const genre = (j.genres || []).slice(0, 2).map((g) => g.name).join(" · ");
+  const genre = (j.genres || []).slice(0, 2).map((g) => genreES(g.name)).join(" · ");
   const title = await readableTitle("movie", result.tmdbId, result.title, apiKey);
   return { ...result, title, genre: genre || result.genre, runtime: j.runtime || undefined };
 }
@@ -399,6 +408,27 @@ async function readableTitle(kind, id, title, apiKey) {
     const en = j.name || j.title;
     return en && !OTHER_SCRIPT.test(en) ? en : title;
   } catch { return title; }
+}
+
+/** Títulos de tu videoteca en otro alfabeto → el inglés, si lo hay. Se guardaban así antes
+    de la 1.14. Si TMDB no tiene otro, se vuelve a mirar a la semana. */
+const TITLES_CACHE = "butaca:titles:v1";
+export async function readableTitles(lib, apiKey, onTitle) {
+  let cache;
+  try { cache = JSON.parse(localStorage.getItem(TITLES_CACHE)) || {}; } catch { cache = {}; }
+  const odd = lib.filter((i) => i.tmdbId && OTHER_SCRIPT.test(i.title)
+    && !(Date.now() - cache[`${i.type}:${i.tmdbId}`]?.ts < 7 * 864e5)).slice(0, 40);
+  if (!odd.length) return;
+  await inBatches(odd, 4, async (i) => {
+    const kind = i.type === "series" ? "tv" : "movie";
+    try {
+      const j = await tmdbGet(`${kind}/${i.tmdbId}`, apiKey, { language: "en-US" });
+      const en = j.name || j.title;
+      if (en && !OTHER_SCRIPT.test(en)) onTitle(i, en);
+      else cache[`${i.type}:${i.tmdbId}`] = { ts: Date.now() };
+    } catch { /* sin red: la próxima vez */ }
+  });
+  saveCache(TITLES_CACHE, cache, 7 * 864e5);
 }
 
 /** Como Promise.all, pero de n en n (para no ametrallar a TMDB). */
