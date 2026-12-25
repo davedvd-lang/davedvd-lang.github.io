@@ -23,16 +23,23 @@ const LIB = [
   serie({ id: 8, title: "Tatort", status: "skipped", tmdbId: 18, year: 1970 }),
   serie({ id: 9, title: "Cuando habla el corazón", status: "skipped", tmdbId: 19, year: 2014 }),
   serie({ id: 10, title: "国民クイズ", tmdbId: 20, status: "paused" }), // TMDB no tiene otro título
+  ...Array.from({ length: 60 }, (_, i) => serie({ id: 200 + i, title: `버린 ${i}`, tmdbId: 200 + i, status: "skipped" })),
+  serie({ id: 12, title: "취사병 전설이 되다", tmdbId: 22, status: "watching", seasons: [{ eps: 12, watched: 0 }] }), // sin ficha en inglés
+  peli({ id: 13, title: "国宝", tmdbId: 23 }), // solo tiene la transcripción y un alternativo
   peli({ id: 11, title: "Cine en casa", status: "watching", tmdbId: 21 }),
   ...Array.from({ length: 9 }, (_, i) => peli({ id: 30 + i, title: `Vista ${i}`, status: "watched", rating: 4, watchedAt: HOY.getTime() - i * 864e5, dated: true, runtime: 100 })),
 ];
 const EN = { 12: "Awakening", 20: "国民クイズ" };
+const OTROS = {
+  22: { translations: { translations: [{ iso_639_1: "ko", data: { name: "취사병 전설이 되다" } }, { iso_639_1: "en", data: { name: "" } }, { iso_639_1: "es", data: { name: "La leyenda del cocinero" } }] } },
+  23: { alternative_titles: { titles: [{ iso_3166_1: "JP", title: "Kokuhou", type: "Romanization" }, { iso_3166_1: "US", title: "Kokuho", type: "" }] } },
+};
 const pedidos = [];
 const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, deviceScaleFactor: 1, hasTouch: true });
 await ctx.route(/api\.themoviedb\.org/, (r) => {
   const u = new URL(r.request().url());
   const id = /\/3\/(?:tv|movie)\/(\d+)$/.exec(u.pathname)?.[1];
-  if (id && u.searchParams.get("language") === "en-US") { pedidos.push(id); return r.fulfill({ json: { name: EN[id] } }); }
+  if (id && u.searchParams.get("language") === "en-US") { pedidos.push(id); return r.fulfill({ json: { name: EN[id] ?? "제목", ...OTROS[id] } }); }
   return r.fulfill({ json: id ? { seasons: [] } : { results: [] } });
 });
 await ctx.route(/(tvmaze|itunes\.apple|image\.tmdb)/, (r) => r.abort());
@@ -83,12 +90,15 @@ ok(`3. la primera de «Sigues viendo» respeta el margen (x=${Math.round(carta.x
 // ─── lo ya guardado se arregla solo ───
 const l = await lib();
 ok("4. «각성» pasa a «Awakening»", l.find((i) => i.id === 2).title === "Awakening");
+ok("   sin ficha en inglés, vale otra traducción; o un título alternativo", l.find((i) => i.id === 12).title === "La leyenda del cocinero" && l.find((i) => i.id === 13).title === "Kokuho");
+ok("   con cola larga, primero los que ves y no los descartados", pedidos.length === 40 && pedidos.slice(0, 4).every((id) => +id < 200));
 ok("   si no hay otro título, se queda como está", l.find((i) => i.id === 10).title === "国民クイズ");
 ok("   géneros en español", l.find((i) => i.id === 2).genre === "Ciencia ficción y fantasía · Misterio" && l.find((i) => i.id === 4).genre === "Acción y aventura");
 const n = pedidos.length;
 await page.reload();
 await page.waitForTimeout(700);
-ok("   y no lo vuelve a preguntar cada vez", pedidos.length === n);
+const repes = pedidos.slice(n).filter((id) => pedidos.slice(0, n).includes(id));
+ok("   al reabrir sigue con los que faltan, sin repetir", pedidos.length > n && repes.length === 0);
 
 // ─── todo por estrenar: se enseña, con su fecha ───
 await nav("Series");

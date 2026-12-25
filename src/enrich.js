@@ -408,34 +408,49 @@ const tmdbGet = (path, apiKey, params = {}) => inLine(async () => {
 /** Título legible: si TMDB no lo tiene en español y viene en hindi, coreano…, el inglés
     (que suele ser el internacional). Si tampoco hay, el original. */
 const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/u;
+/** El título que se pueda leer: el inglés; si no, otra traducción o un título alternativo
+    (muchas series coreanas recientes no tienen ficha en inglés, pero sí nombre). */
+async function latinTitle(kind, id, apiKey) {
+  const j = await tmdbGet(`${kind}/${id}`, apiKey, { language: "en-US", append_to_response: "translations,alternative_titles" });
+  const ok = (t) => (t && !OTHER_SCRIPT.test(t) ? t : "");
+  const main = ok(j.name || j.title);
+  if (main) return main;
+  const tr = (j.translations?.translations || []).map((x) => ({ k: x.iso_639_1, t: ok(x.data?.name || x.data?.title) })).filter((x) => x.t);
+  const alt = (j.alternative_titles?.results || j.alternative_titles?.titles || [])
+    .map((x) => ({ k: x.iso_3166_1, t: ok(x.title), roman: /roman/i.test(x.type || "") })).filter((x) => x.t);
+  const by = (list, keys) => keys.map((k) => list.find((x) => x.k === k && !x.roman)).find(Boolean);
+  // la transcripción («Chwisabyeong…») solo si no hay nada mejor
+  return (by(tr, ["es", "en"]) || by(alt, ["ES", "US", "GB", "MX", "AR"]) || tr[0] || alt.find((x) => !x.roman) || alt[0])?.t || "";
+}
 async function readableTitle(kind, id, title, apiKey) {
   if (!title || !OTHER_SCRIPT.test(title)) return title;
-  try {
-    const j = await tmdbGet(`${kind}/${id}`, apiKey, { language: "en-US" });
-    const en = j.name || j.title;
-    return en && !OTHER_SCRIPT.test(en) ? en : title;
-  } catch { return title; }
+  try { return (await latinTitle(kind, id, apiKey)) || title; } catch { return title; }
 }
 
 /** Títulos de tu videoteca en otro alfabeto → el inglés, si lo hay. Se guardaban así antes
     de la 1.14. Si TMDB no tiene otro, se vuelve a mirar a la semana. */
-const TITLES_CACHE = "butaca:titles:v1";
+const TITLES_CACHE = "butaca:titles:v2"; // v2: 1.16, mira también traducciones y alternativos
+const TITLE_ORDER = ["watching", "paused", "watchlist", "watched", "dropped", "skipped"];
 export async function readableTitles(lib, apiKey, onTitle) {
   let cache;
   try { cache = JSON.parse(localStorage.getItem(TITLES_CACHE)) || {}; } catch { cache = {}; }
   const odd = lib.filter((i) => i.tmdbId && OTHER_SCRIPT.test(i.title)
-    && !(Date.now() - cache[`${i.type}:${i.tmdbId}`]?.ts < 7 * 864e5)).slice(0, 40);
+    && !(Date.now() - cache[`${i.type}:${i.tmdbId}`]?.ts < 7 * 864e5))
+    // primero los que ves cada día: en una videoteca real había 600 por arreglar, casi
+    // todos descartados, y a la serie que estaba viendo le tocaba el puesto 122
+    .sort((a, b) => TITLE_ORDER.indexOf(a.status) - TITLE_ORDER.indexOf(b.status))
+    .slice(0, 40);
   if (!odd.length) return;
   await inBatches(odd, 4, async (i) => {
     const kind = i.type === "series" ? "tv" : "movie";
     try {
-      const j = await tmdbGet(`${kind}/${i.tmdbId}`, apiKey, { language: "en-US" });
-      const en = j.name || j.title;
-      if (en && !OTHER_SCRIPT.test(en)) onTitle(i, en);
+      const readable = await latinTitle(kind, i.tmdbId, apiKey);
+      if (readable) onTitle(i, readable);
       else cache[`${i.type}:${i.tmdbId}`] = { ts: Date.now() };
     } catch { /* sin red: la próxima vez */ }
   });
   saveCache(TITLES_CACHE, cache, 7 * 864e5);
+  try { localStorage.removeItem("butaca:titles:v1"); } catch { /* nada */ }
 }
 
 /** Como Promise.all, pero de n en n (para no ametrallar a TMDB). */
