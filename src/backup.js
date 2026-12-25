@@ -32,6 +32,7 @@ export const BACKUP_FILE = "butaca-backup.json";
 const LIB_KEY = "butaca:lib:v1";
 const ACT_KEY = "butaca:activity:v1";
 const WELCOME_KEY = "butaca:welcome:v1";
+const TOUR_KEY = "butaca:tour:v1";
 
 /** Solo en la app nativa: es la copia de Android. Los tests activan el mismo camino
     en el navegador (con la implementación web del plugin) mediante el interruptor. */
@@ -169,6 +170,7 @@ export async function restoreFromBackup() {
       localStorage.setItem(ACT_KEY, JSON.stringify(snap.activity));
     }
     localStorage.setItem(WELCOME_KEY, "1"); // quien recupera su videoteca ya conoce la app
+    localStorage.setItem(TOUR_KEY, "1");
     restored = snap.library.length;
   } catch { /* sin espejo (primera instalación de verdad) o ilegible: arranque normal */ }
 }

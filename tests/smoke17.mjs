@@ -22,6 +22,7 @@ ok("bienvenida con gracias", (await page.getByText(/Gracias por hacerle/).count(
 ok("con la promesa de privacidad", (await page.getByText(/solo en tu dispositivo/).count()) > 0);
 await page.screenshot({ path: "shot17-bienvenida.png" });
 await page.getByRole("button", { name: /Entrar a la sala/ }).click();
+await page.getByRole("dialog", { name: "Guía rápida" }).getByRole("button", { name: "Saltar" }).click(); // la guía, en smoke35
 await page.waitForTimeout(400);
 
 // 2. videoteca vacía: nada de datos de ejemplo, y guía de primeros pasos

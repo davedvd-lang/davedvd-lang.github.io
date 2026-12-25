@@ -68,7 +68,7 @@ await page.waitForTimeout(300);
 await page.getByPlaceholder("Pega aquí tu API key…").fill("test-key-123");
 await page.getByRole("button", { name: /Guardar/ }).click();
 await page.waitForTimeout(300);
-console.log("TMDB conectado:", (await page.getByText("✓ Conectado a TMDB").count()) > 0);
+console.log("TMDB conectado:", (await page.getByText("✓ TMDB conectado").count()) > 0);
 await page.screenshot({ path: "shot2-stats.png" });
 
 // búsqueda online

@@ -314,6 +314,204 @@ function Welcome({ onEnter, onRecover }) {
   );
 }
 
+/* ---------- guía rápida ----------
+   Idea del usuario: su sobrino y su pareja instalaron Butaca y no sabían, por ejemplo,
+   que se puede ver cuándo sale cada capítulo. Cinco pasos que se prueban con el dedo,
+   cada uno con su porqué. Sale una vez, tras la bienvenida, y se puede saltar; quien ya
+   usaba la app la ve ofrecida en Hoy, y siempre está en Stats. */
+
+const TOUR_KEY = "butaca:tour:v1";
+const tourSeen = () => { try { return !!localStorage.getItem(TOUR_KEY); } catch { return true; } };
+const markTourSeen = () => { try { localStorage.setItem(TOUR_KEY, "1"); } catch { /* nada */ } };
+
+/** Capítulos de mentira para practicar: tocar = visto; mantener = fecha. */
+function TourEpisodes({ hold }) {
+  const [seen, setSeen] = useState(hold ? 4 : 2);
+  const [msg, setMsg] = useState(null);
+  const timer = useRef(null);
+  const fired = useRef(false);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const date = (n) => {
+    const d = new Date(); d.setDate(d.getDate() + (n - 5) * 7 + 2); // el 5, pasado mañana
+    return `🗓️ T1·E${n} ${n >= 5 ? "sale" : "se emitió"} el ${d.toLocaleDateString("es-ES", { day: "numeric", month: "long" })}`;
+  };
+  const down = (n) => {
+    if (!hold) return;
+    fired.current = false;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => { fired.current = true; setMsg({ ok: true, text: date(n) }); }, 450);
+  };
+  const up = () => clearTimeout(timer.current);
+  const tap = (n) => {
+    if (!hold) { setSeen(n); setMsg({ ok: true, text: `T1·E${n} visto${n === 1 ? "" : n === 2 ? ", y el de antes también" : `, y los ${n - 1} de antes también`}` }); return; }
+    if (!fired.current) setMsg({ ok: false, text: "Un poquito más: deja el dedo puesto" });
+    fired.current = false;
+  };
+  return (
+    <div className="w-full rounded-3xl bg-panel p-4 ring-1 ring-line">
+      <p className="mb-3 flex items-center justify-between text-sm font-bold text-snow">
+        Temporada 1 <span className="text-xs font-semibold text-fog">{seen}/8</span>
+      </p>
+      <div className="grid grid-cols-8 gap-1.5">
+        {Array.from({ length: 8 }, (_, i) => i + 1).map((n) => (
+          <button
+            key={n}
+            onClick={() => tap(n)}
+            onPointerDown={() => down(n)}
+            onPointerUp={up}
+            onPointerLeave={up}
+            onContextMenu={(e) => e.preventDefault()}
+            aria-label={`Capítulo de prueba ${n}`}
+            className={`flex aspect-square select-none items-center justify-center rounded-lg text-xs font-bold transition-all active:scale-90 ${n <= seen ? "bg-brass text-ink" : "bg-white/5 text-fog ring-1 ring-line"}`}
+          >
+            {n <= seen ? <Check size={14} strokeWidth={3.5} /> : n}
+          </button>
+        ))}
+      </div>
+      <p key={msg?.text} role="status" className={`animate-fadein mt-3 flex min-h-9 items-center justify-center rounded-xl px-3 py-2 text-center text-xs font-semibold ${msg ? (msg.ok ? "bg-mint/10 text-mint" : "bg-brass/10 text-brass2") : "text-fog"}`}>
+        {msg?.text || (hold ? "👆 Mantén pulsado uno" : "👆 Toca uno")}
+      </p>
+    </div>
+  );
+}
+
+function TourStates() {
+  const row = (Icon, label, why, cls) => (
+    <div className="flex items-center gap-3 rounded-2xl bg-panel px-3.5 py-3 ring-1 ring-line">
+      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${cls}`}><Icon size={15} strokeWidth={2.5} /></span>
+      <span className="text-sm font-bold text-snow">{label}</span>
+      <span className="ml-auto text-right text-xs text-fog">{why}</span>
+    </div>
+  );
+  return (
+    <div className="w-full space-y-2">
+      {row(Clock3, "Por ver", "me la apunto", "bg-brass/15 text-brass")}
+      {row(Play, "Viendo", "estoy con ella", "bg-white/10 text-snow")}
+      {row(Check, "Vista", "ya cayó: le pongo nota", "bg-mint/15 text-mint")}
+    </div>
+  );
+}
+
+function TourSwipe() {
+  const tag = (text, cls, pos) => <span className={`absolute whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ${cls} ${pos}`}>{text}</span>;
+  return (
+    <div className="relative mx-auto h-52 w-full max-w-xs">
+      <div className="absolute left-1/2 top-1/2 flex h-32 w-24 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-2xl bg-gradient-to-br from-brass/60 to-mint/30 text-4xl shadow-xl shadow-black/40 ring-1 ring-brass/40" aria-hidden>🎬</div>
+      {tag("⬆ Por ver", "bg-brass/15 text-brass2 ring-brass/30", "left-1/2 top-0 -translate-x-1/2")}
+      {tag(<>⬅ No me<br />interesa</>, "bg-white/5 text-snow ring-line text-center leading-tight", "left-1 top-1/2 -translate-y-1/2")}
+      {tag("Vista ➡", "bg-mint/15 text-mint ring-mint/30", "right-2 top-1/2 -translate-y-1/2")}
+      {tag("⬇ Otro día", "bg-white/5 text-fog ring-line", "bottom-0 left-1/2 -translate-x-1/2")}
+    </div>
+  );
+}
+
+function TourBell() {
+  const [on, setOn] = useState(false);
+  return (
+    <div className="w-full">
+      <div className="flex items-center gap-3 rounded-2xl bg-panel p-2.5 ring-1 ring-line">
+        <span className="flex h-16 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#3b4863] to-ink text-xl" aria-hidden>📺</span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-bold text-snow">Tu serie</span>
+          <span className="mt-1 flex items-center gap-1.5 text-[11px] text-fog">
+            <span className="rounded-full bg-white/5 px-2 py-0.5 font-bold text-snow ring-1 ring-line">T1·E5</span> Mañana
+          </span>
+        </span>
+        {alertsSupported() && (
+          <button
+            onClick={() => setOn(!on)}
+            aria-pressed={on}
+            aria-label="Campana de prueba"
+            className={`flex h-11 w-11 items-center justify-center rounded-full transition-transform active:scale-90 ${on ? "text-brass" : "text-fog"}`}
+          >
+            {on ? <Bell size={20} className="fill-brass/20" /> : <BellOff size={20} />}
+          </button>
+        )}
+      </div>
+      {alertsSupported() && (
+        <p role="status" className={`mt-3 min-h-5 text-center text-xs font-semibold ${on ? "text-mint" : "text-fog"}`}>
+          {on ? "🔔 «Hoy sale el T1·E5»: así te avisaría" : "👆 Toca la campana"}
+        </p>
+      )}
+    </div>
+  );
+}
+
+const TOUR = [
+  {
+    title: "Cada título, en su sitio", demo: () => <TourStates />,
+    text: <>Pulsa <b className="text-brass">+</b>, busca una peli o serie y di cómo la llevas.</>,
+    why: "Así Butaca sabe qué proponerte esta noche y qué has visto ya.",
+  },
+  {
+    title: "Marca por dónde vas", demo: () => <TourEpisodes key="toca" />,
+    text: "Abre una serie y toca el último capítulo que has visto. Pruébalo aquí.",
+    why: "Con uno basta: los de antes se marcan solos, y en Hoy te espera el siguiente.",
+  },
+  {
+    title: "¿Cuándo sale un capítulo?", demo: () => <TourEpisodes key="mantén" hold />,
+    text: <>Deja el dedo <b className="text-snow">puesto</b> sobre cualquiera y verás su fecha.</>,
+    why: "El próximo no hay ni que buscarlo: sale arriba, al abrir la serie.",
+  },
+  {
+    title: "¿No sabes qué ver?", demo: () => <TourSwipe />,
+    text: <>En <b className="text-snow">Descubrir</b>, desliza cada carta hacia donde toque. Si la tocas, se abre su ficha.</>,
+    why: "Lo que ya has decidido no vuelve a salir. Lo de «otro día», sí.",
+  },
+  {
+    title: "Que no se te pase nada", demo: () => <TourBell />,
+    text: <>En <b className="text-snow">Novedades</b> tienes los estrenos y lo nuevo de tus series.</>,
+    why: () => (alertsSupported()
+      ? "Los avisos vienen apagados: tú decides si los quieres y de qué series."
+      : "Así te enteras de que vuelve algo que te gustaba sin tener que buscarlo."),
+  },
+];
+
+function Tour({ onDone }) {
+  const [at, setAt] = useState(0);
+  // «atrás» vuelve al paso anterior; en el primero, cierra
+  useBackLayer(true, () => { if (at > 0) { setAt(at - 1); return false; } return onDone(); });
+  const step = TOUR[at];
+  const last = at === TOUR.length - 1;
+  return (
+    <div className="fixed inset-0 z-[65] flex flex-col bg-ink" role="dialog" aria-modal="true" aria-label="Guía rápida">
+      <header className="mx-auto flex w-full max-w-md items-center justify-between px-5 pt-[max(env(safe-area-inset-top),20px)]">
+        <p className="text-xs font-semibold tracking-widest text-brass">GUÍA RÁPIDA · {at + 1} DE {TOUR.length}</p>
+        <button onClick={onDone} className="rounded-full px-3 py-1.5 text-xs font-semibold text-fog ring-1 ring-line active:scale-95">
+          {last ? "Cerrar" : "Saltar"}
+        </button>
+      </header>
+      <div key={at} className="animate-fadein mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col overflow-y-auto px-6 py-4">
+        <div className="my-auto">
+          <div className="flex min-h-52 items-center">{step.demo()}</div>
+          <h2 className="mt-6 text-2xl font-extrabold leading-tight tracking-tight text-snow">{step.title}</h2>
+          <p className="mt-2 text-[15px] leading-relaxed text-fog">{step.text}</p>
+          <p className="mt-3 flex gap-2 rounded-2xl bg-brass/10 p-3 text-[13px] leading-relaxed text-brass2 ring-1 ring-brass/20">
+            <span aria-hidden>💡</span> <span>{typeof step.why === "function" ? step.why() : step.why}</span>
+          </p>
+          {last && <p className="mt-3 text-center text-xs text-fog/80">Esta guía la tienes siempre en Stats.</p>}
+        </div>
+      </div>
+      <footer className="mx-auto w-full max-w-md px-6 pb-[max(env(safe-area-inset-bottom),20px)] pt-2">
+        <div className="mb-4 flex justify-center gap-1.5" aria-hidden>
+          {TOUR.map((_, i) => <span key={i} className={`h-1.5 rounded-full transition-all ${i === at ? "w-5 bg-brass" : "w-1.5 bg-white/15"}`} />)}
+        </div>
+        <div className="flex gap-2.5">
+          {at > 0 && (
+            <button onClick={() => setAt(at - 1)} className="rounded-full px-5 py-3.5 text-sm font-bold text-fog ring-1 ring-line transition-transform active:scale-95">Atrás</button>
+          )}
+          <button
+            onClick={() => (last ? onDone() : setAt(at + 1))}
+            className="flex-1 rounded-full bg-brass py-3.5 text-sm font-bold text-ink shadow-lg shadow-brass/25 transition-transform active:scale-95"
+          >
+            {last ? "¡Entendido! 🎬" : "Siguiente"}
+          </button>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
 /* ---------- primeros pasos: «¿Qué has visto ya?» ----------
    Quien instala Butaca llega a una videoteca vacía y, antes de que la app le sirva
    de algo, tiene que buscar títulos uno a uno: ahí se iba la mayoría. Aquí, en un
@@ -775,7 +973,7 @@ function TonightRow({ item, onStart, onOpen }) {
   );
 }
 
-function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, onPaused, onSurprise, onDiscover, onQuickStart, onNews, recap, drive }) {
+function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, onPaused, onSurprise, onDiscover, onQuickStart, onNews, recap, drive, tour }) {
   const watching = lib.filter((i) => i.status === "watching");
   const watchlist = lib.filter((i) => i.status === "watchlist");
   // «Para esta noche»: lo que ya se puede ver (si todo está por estrenar, eso con su fecha)
@@ -815,9 +1013,24 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
         </section>
       )}
 
+      {tour && lib.length > 0 && (
+        <section className="px-5">
+          <div className="rounded-3xl bg-panel p-4 ring-1 ring-brass/30">
+            <p className="text-sm font-bold text-snow">👋 ¿Sabes todo lo que hace Butaca?</p>
+            <p className="mt-1 text-xs leading-relaxed text-fog">Por ejemplo, decirte cuándo sale cada capítulo. Cinco trucos en un minuto.</p>
+            <div className="mt-3 flex gap-2">
+              <button onClick={tour.open} className="rounded-full bg-brass px-4 py-2 text-xs font-bold text-ink transition-transform active:scale-95">Ver la guía</button>
+              <button onClick={tour.dismiss} className="rounded-full px-3 py-2 text-xs font-semibold text-fog">Ya me la sé</button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* de una en una: la invitación a la copia espera a que se vaya la de la guía (el
+          aviso de que la copia falla, no) */}
       {drive && (
         <section className="px-5 empty:hidden">
-          <DriveNudge count={lib.length} onOn={drive.on} onStats={drive.toStats} />
+          <DriveNudge count={lib.length} wait={!!tour} onOn={drive.on} onStats={drive.toStats} />
         </section>
       )}
 
@@ -1236,6 +1449,27 @@ const SCOPE_TEXT = {
   none: "Sin avisos de esta serie",
 };
 
+/** «Próximo capítulo: T2·E4 · Mañana», a la vista al abrir una serie. */
+function EpisodeNews({ air }) {
+  const today = dayFromToday(0);
+  // (si el «próximo» guardado ya ha salido, es el último)
+  const next = air.next?.air >= today ? air.next : null;
+  const last = next ? null : air.next || air.last;
+  const ep = next || last;
+  if (!ep) return null;
+  const near = ep.air >= dayFromToday(-6) && ep.air <= dayFromToday(6);
+  const when = near ? whenLabel(ep.air) : longDate(ep.air);
+  return (
+    <p className={`flex items-start gap-1.5 text-xs leading-relaxed ${next ? "font-semibold text-mint" : "text-fog"}`} data-testid="episode-news">
+      <CalendarDays size={13} className="mt-0.5 shrink-0" />
+      <span>
+        {next ? "Próximo capítulo" : "Último capítulo"}: <span className="font-bold text-snow">T{ep.s}·E{ep.e}</span> · {when}
+        {last && (air.ended ? " · serie terminada" : " · lo siguiente, aún sin fecha")}
+      </span>
+    </p>
+  );
+}
+
 function DetailSheet({ item, preview = false, alerts, extras, update, onApplyUpdate, onNote, onShare, onClose, onSetStatus, onSetEpisode, onEpisodeDate, onAdvance, onRate, onSeen, onRewatch, onRemove }) {
   const isSeries = item.type === "series";
   const prog = isSeries ? seriesProgress(item) : null;
@@ -1306,6 +1540,8 @@ function DetailSheet({ item, preview = false, alerts, extras, update, onApplyUpd
               </p>
             )
           )}
+
+          {isSeries && extras?.air && <EpisodeNews air={extras.air} />}
 
           {item.synopsis && (
             <p className="text-sm leading-relaxed text-fog">{item.synopsis}</p>
@@ -1514,8 +1750,12 @@ function DetailSheet({ item, preview = false, alerts, extras, update, onApplyUpd
               <div>
                 <div className="mb-2 flex items-baseline justify-between">
                   <h3 className="text-base font-bold text-snow">Temporadas</h3>
-                  <span className="text-xs text-fog">{prog.seen}/{prog.total} capítulos · toca el último visto · mantén: fecha</span>
+                  <span className="text-xs text-fog">{prog.seen}/{prog.total} capítulos</span>
                 </div>
+                <p className="mb-3 text-xs leading-relaxed text-fog">
+                  <span className="font-semibold text-snow">Toca</span> el último que has visto ·{" "}
+                  <span className="font-semibold text-snow">mantén pulsado</span> uno para ver su fecha
+                </p>
                 <div className="space-y-3">
                   {item.seasons.map((s, si) => (
                     <div key={si} className="rounded-2xl bg-panel2 p-3.5 ring-1 ring-line">
@@ -2383,7 +2623,7 @@ function DriveRestore({ current, onPick, onClose }) {
 
 /* En Hoy: una invitación a activarla (una vez) y, si lleva días fallando, un aviso. */
 const DRIVE_ASKED_KEY = "butaca:driveask:v1";
-function DriveNudge({ count, onOn, onStats }) {
+function DriveNudge({ count, wait, onOn, onStats }) {
   const st = useDrive();
   const [asked, setAsked] = useState(() => { try { return !!localStorage.getItem(DRIVE_ASKED_KEY); } catch { return true; } });
   const [busy, setBusy] = useState(false);
@@ -2399,7 +2639,7 @@ function DriveNudge({ count, onOn, onStats }) {
       </button>
     );
   }
-  if (!busy && (st.on || st.lastAt || asked || count < 10)) return null;
+  if (!busy && (wait || st.on || st.lastAt || asked || count < 10)) return null;
   return (
     <div className="rounded-3xl bg-panel p-4 ring-1 ring-mint/30">
       <p className="flex items-center gap-2 text-sm font-bold text-snow"><CloudUpload size={16} className="text-mint" /> Que no se pierda tu videoteca</p>
@@ -2501,7 +2741,7 @@ function SeenReview({ lib, onSave, onClose }) {
   );
 }
 
-function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImport, onReview, recap, alerts, drive }) {
+function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImport, onReview, recap, alerts, drive, onTour }) {
   const [draft, setDraft] = useState(tmdbKey);
   const [editKey, setEditKey] = useState(!tmdbKey); // con clave puesta, el bloque se pliega
   // Con clave integrada en el build no hay nada que configurar: se oculta todo el bloque.
@@ -2686,6 +2926,17 @@ function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImp
         </div>
       )}
 
+      <button
+        onClick={onTour}
+        className="mt-3 flex w-full items-center justify-between rounded-3xl bg-panel p-4 text-left ring-1 ring-line transition-transform active:scale-[.98]"
+      >
+        <span>
+          <span className="flex items-center gap-2 text-sm font-bold text-snow"><Popcorn size={15} className="text-brass" /> Guía rápida</span>
+          <span className="mt-1 block text-xs text-fog">Cómo funciona Butaca, en cinco pasos</span>
+        </span>
+        <ChevronRight size={16} className="shrink-0 text-fog" />
+      </button>
+
       <div className="mt-3 rounded-3xl bg-panel p-4 ring-1 ring-line">
         <p className="flex items-center gap-2 text-sm font-bold text-snow">
           <Download size={15} className="text-brass" /> Copia de seguridad
@@ -2704,7 +2955,7 @@ function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImp
             <p className="mt-1">
               La hace <span className="font-semibold text-snow">Android</span> con tus otras apps (Ajustes → Google → Copia
               de seguridad). Vuelve al <span className="font-semibold text-snow">estrenar</span> un móvil, si al
-              configurarlo eliges la copia del anterior; en uno que ya estaba en uso, no.
+              configurarlo eliges la copia del anterior; en uno que ya estaba en uso, no{drive ? "." : ": ahí, Exportar en el viejo e Importar en el nuevo."}
             </p>
             <BackupStatus />
           </div>
@@ -2804,6 +3055,8 @@ export default function App() {
   const [welcome, setWelcome] = useState(() => {
     try { return !localStorage.getItem(WELCOME_KEY); } catch { return false; }
   });
+  const [tour, setTour] = useState(null);              // guía rápida: "first" (tras la bienvenida) | "again"
+  const [tourPending, setTourPending] = useState(() => !tourSeen()); // aún sin ver ni saltar
   const [quickStart, setQuickStart] = useState(false); // primeros pasos: «¿Qué has visto ya?»
   const [newsOpen, setNewsOpen] = useState(false);     // Novedades: estrenos de series y pelis
   const [alertsOn, setAlertsOn] = useState(alertsEnabled); // avisos de capítulos (Android)
@@ -3538,6 +3791,8 @@ export default function App() {
     let n;
     try { n = applyBackup(await readDriveCopy(copy.id)); } catch (e) { return e.code || "error"; }
     try { localStorage.setItem(WELCOME_KEY, "1"); } catch { /* nada */ }
+    markTourSeen(); // quien recupera su videoteca ya conoce la app
+    setTourPending(false);
     keepSaving();
     setWelcome(false);
     setQuickStart(false);
@@ -3571,7 +3826,8 @@ export default function App() {
             onNews={tmdbKey ? () => setNewsOpen(true) : null}
             // en Hoy, solo en fechas y hasta que lo hayas visto entero; luego queda en Stats
             recap={recapSeason() && !recapOpen && !loadRecap(recap.year).seen ? recapCard : null}
-            drive={drive} />
+            drive={drive}
+            tour={tourPending && !welcome ? { open: () => setTour("again"), dismiss: () => { markTourSeen(); setTourPending(false); say("Cuando quieras, la tienes en Stats"); } } : null} />
         )}
         {tab === "movie" && (
           <LibraryView lib={lib} type="movie" tab={movieTab} onTab={setMovieTab} updates={updates}
@@ -3584,7 +3840,7 @@ export default function App() {
         {tab === "stats" && (
           <StatsView lib={lib} activity={activity} tmdbKey={tmdbKey} onSaveKey={saveKey} onReset={resetData}
             onExport={exportData} onImport={importData} onReview={() => setReviewOpen(true)}
-            recap={recapCard} alerts={tmdbKey ? alerts : null} drive={drive} />
+            recap={recapCard} alerts={tmdbKey ? alerts : null} drive={drive} onTour={() => setTour("again")} />
         )}
       </main>
 
@@ -3658,7 +3914,16 @@ export default function App() {
         <Welcome onRecover={driveSupported() ? () => setDriveOpen(true) : null} onEnter={() => {
           try { localStorage.setItem(WELCOME_KEY, "1"); } catch { /* nada */ }
           setWelcome(false);
-          if (tmdbKey) setQuickStart(true); // sin TMDB no hay carátulas que tocar
+          setTour("first");
+        }} />
+      )}
+
+      {tour && (
+        <Tour onDone={() => {
+          markTourSeen();
+          setTourPending(false);
+          setTour(null);
+          if (tour === "first" && tmdbKey) setQuickStart(true); // sin TMDB no hay carátulas que tocar
         }} />
       )}
 

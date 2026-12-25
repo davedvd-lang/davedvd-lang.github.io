@@ -71,7 +71,7 @@ await page.getByPlaceholder("Busca una peli o serie…").fill("casa del dragón"
 await page.waitForTimeout(900);
 await page.getByRole("button", { name: "Ver ficha de La casa del dragón" }).click();
 await page.waitForTimeout(700);
-ok("pista «mantén: fecha» en la rejilla", (await page.getByText(/mantén: fecha/).count()) > 0);
+ok("pista «mantén pulsado» en la rejilla", (await page.getByText(/mantén pulsado/).count()) > 0);
 
 const ep2 = page.getByRole("button", { name: "Episodio 2 temporada 1" });
 let box = await ep2.boundingBox();

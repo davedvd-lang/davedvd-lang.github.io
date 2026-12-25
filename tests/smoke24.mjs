@@ -174,12 +174,16 @@ const ok = (label, cond) => { if (!cond) fallos++; console.log(`${cond ? "✓" :
       }))), { dir, start, n: Math.min(60, N - start), cors });
       await page.waitForTimeout(150);
     }
-    await page.waitForTimeout(1200);
-    return page.evaluate(async ([dir, N]) => {
+    // a que el service worker acabe de guardar y podar (con el equipo cargado tarda más)
+    const estado = () => page.evaluate(async ([dir, N]) => {
       const urls = (await (await caches.open("butaca-img-v1")).keys()).map((r) => r.url);
       const de = urls.filter((u) => u.includes(`/${dir}/`));
       return { n: urls.length, primera: de.some((u) => u.endsWith(`/${dir}/0.png`)), ultima: de.some((u) => u.endsWith(`/${dir}/${N - 1}.png`)) };
     }, [dir, N]);
+    await page.waitForTimeout(1200);
+    let e = await estado();
+    for (let i = 0; i < 16 && !(e.ultima && e.n <= 400); i++) { await page.waitForTimeout(500); e = await estado(); }
+    return e;
   };
   const st = await cargar("p", 420, true);
   ok(`   tope de carátulas: ${st.n} guardadas de 420 vistas`, st.n <= 400 && st.n >= 390);

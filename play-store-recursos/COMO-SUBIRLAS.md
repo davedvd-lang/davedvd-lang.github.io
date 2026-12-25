@@ -8,6 +8,11 @@ Play Console → Butaca → **Aumentar usuarios** → **Fichas de Play Store** �
 O directo:
 https://play.google.com/console/u/0/developers/4695394785777285058/app/4974044478901940174/main-store-listing
 
+## El nombre
+
+En esa misma pantalla, **Nombre de la aplicación**: `Butaca: diario de cine y TV` (27 de 30
+caracteres). En el móvil sigue saliendo «Butaca».
+
 ## Qué va en cada campo
 
 En cada apartado, quita las antiguas y sube estas **en orden** (01, 02, 03…): las dos o

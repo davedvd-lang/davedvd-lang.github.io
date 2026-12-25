@@ -104,7 +104,7 @@ Novedades o Stats, y entonces Android pide el permiso de notificaciones (Android
 `src/drive.js` + `GoogleDrivePlugin.java` (desde la 1.15). Archivo visible en el Drive del
 usuario, uno por dispositivo («Butaca · copia de Xiaomi Pad 6.json»), con permiso
 `drive.file`: la app solo ve lo que crea ella. Se guarda al abrir la app si han pasado 7
-días. En el código no hay claves: Google reconoce la app por **paquete + firma**.
+días. **Oculta** mientras `READY` sea `false` en `src/drive.js`. En el código no hay claves: Google reconoce la app por **paquete + firma**.
 
 **Alta en Google Cloud (una vez; sin esto el permiso falla y la app dice «no está
 disponible en esta versión»)** — https://console.cloud.google.com

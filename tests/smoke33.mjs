@@ -6,6 +6,7 @@
 import { PAGE } from "./server.mjs";
 import { chromium } from "playwright-core";
 import { installAndroid } from "./android-bridge.mjs";
+import { readFileSync } from "node:fs";
 
 const browser = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
 let fallos = 0;
@@ -65,9 +66,10 @@ async function routeDrive(ctx, drive) {
     return send({ files });
   });
 }
-async function dispositivo(drive, device, { lib = null, vp = { width: 390, height: 844 } } = {}) {
+async function dispositivo(drive, device, { lib = null, tour = true, lista = true, vp = { width: 390, height: 844 } } = {}) {
   const ctx = await browser.newContext({ viewport: vp, hasTouch: true });
   await installAndroid(ctx, { device });
+  if (lista) await ctx.addInitScript(() => { window.__BUTACA_DRIVE_TEST__ = true; }); // ver READY en drive.js
   await ctx.route(/(themoviedb|tvmaze|itunes\.apple|image\.tmdb)/, (r) => r.abort());
   await routeDrive(ctx, drive);
   const page = await ctx.newPage();
@@ -80,12 +82,13 @@ async function dispositivo(drive, device, { lib = null, vp = { width: 390, heigh
   await page.getByRole("button", { name: /Entrar a la sala/ }).waitFor();
   await page.waitForTimeout(200);
   if (lib) {
-    await page.evaluate(([lib, act, recap]) => {
+    await page.evaluate(([lib, act, recap, tour]) => {
       localStorage.setItem("butaca:lib:v1", JSON.stringify(lib));
       localStorage.setItem("butaca:activity:v1", JSON.stringify(act));
       localStorage.setItem("butaca:recap:v1", JSON.stringify(recap));
       localStorage.setItem("butaca:welcome:v1", "1");
-    }, [lib, ACT, RECAP]);
+      if (tour) localStorage.setItem("butaca:tour:v1", "1"); // la guía tiene su test (smoke35)
+    }, [lib, ACT, RECAP, tour]);
     await page.reload();
     await page.waitForTimeout(500);
   }
@@ -161,6 +164,7 @@ const fallosRed = parte(async (ok) => {
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await page.waitForTimeout(400);
   ok("   ni insiste cada vez que vuelves a la app", drive.log.length === antes);
+  await page.evaluate(() => localStorage.removeItem("butaca:tour:v1")); // con la guía pendiente, este aviso manda
   await abrir(page, dias(12));
   ok("   a los 12, Hoy avisa", (await page.getByText("⚠️ Tu copia en Drive no se está guardando").count()) === 1);
   drive.fail = null;
@@ -294,6 +298,15 @@ const raros = parte(async (ok) => {
   await page.waitForTimeout(400);
   ok("   app sin dar de alta en Google: lo dice, sin colgarse", (await page.getByText(/no está disponible en esta versión/).count()) === 1);
   await ctx.close();
+
+  // mientras no esté lista (READY en drive.js), la app no la enseña en ningún sitio
+  const oculta = await dispositivo(nuevoDrive(), "Móvil", { lib: LIB, lista: /const READY = true/.test(readFileSync("src/drive.js", "utf8")) });
+  if (!/const READY = true/.test(readFileSync("src/drive.js", "utf8"))) {
+    const hoy = await oculta.page.locator("main").innerText();
+    await nav(oculta.page, "Stats");
+    ok("   aún apagada: ni invitación, ni interruptor", !/Que no se pierda/.test(hoy) && (await sw(oculta.page).count()) === 0 && (await oculta.page.getByText(/Exportar en el viejo e Importar en el nuevo/).count()) === 1);
+  }
+  await oculta.ctx.close();
 
   // ─── 12. en la web no aparece nada de esto ───
   await enLaWeb(ok);

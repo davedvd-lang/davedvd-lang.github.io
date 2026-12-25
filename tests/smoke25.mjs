@@ -64,6 +64,7 @@ const tile = (page, name) => page.getByRole("dialog").getByRole("button", { name
   await page.goto(FILE_URL);
   await page.waitForTimeout(600);
   await page.getByRole("button", { name: /Entrar a la sala/ }).click();
+  await page.getByRole("dialog", { name: "Guía rápida" }).getByRole("button", { name: "Saltar" }).click(); // la guía, en smoke35
   await page.waitForTimeout(800);
   ok("1. tras la bienvenida: «¿Qué has visto ya?»", (await page.getByText("¿Qué has visto ya?").count()) === 1);
   const pelis = await page.getByRole("dialog").locator("button[aria-pressed]").allTextContents();
@@ -130,6 +131,7 @@ const tile = (page, name) => page.getByRole("dialog").getByRole("button", { name
   await page.goto(FILE_URL);
   await page.waitForTimeout(600);
   await page.getByRole("button", { name: /Entrar a la sala/ }).click();
+  await page.getByRole("dialog", { name: "Guía rápida" }).getByRole("button", { name: "Saltar" }).click(); // la guía, en smoke35
   await page.waitForTimeout(600);
   await page.getByRole("button", { name: "Saltar" }).click();
   await page.waitForTimeout(300);
@@ -155,6 +157,7 @@ const tile = (page, name) => page.getByRole("dialog").getByRole("button", { name
   await page.goto(FILE_URL);
   await page.waitForTimeout(600);
   await page.getByRole("button", { name: /Entrar a la sala/ }).click();
+  await page.getByRole("dialog", { name: "Guía rápida" }).getByRole("button", { name: "Saltar" }).click(); // la guía, en smoke35
   await page.waitForTimeout(800);
   ok("3. sin conexión: aviso en vez de rejilla vacía", (await page.getByText(/no hay conexión/).count()) === 1);
   ok("   el botón no engaña", await page.getByRole("button", { name: "Sin conexión" }).isDisabled());
@@ -171,6 +174,7 @@ const tile = (page, name) => page.getByRole("dialog").getByRole("button", { name
   await page.goto(FILE_URL);
   await page.waitForTimeout(600);
   await page.getByRole("button", { name: /Entrar a la sala/ }).click();
+  await page.getByRole("dialog", { name: "Guía rápida" }).getByRole("button", { name: "Saltar" }).click(); // la guía, en smoke35
   await page.waitForTimeout(500);
   ok("4. sin TMDB: directo al dashboard, con la guía de siempre", (await page.getByText("¿Qué has visto ya?").count()) === 0 && (await page.getByText(/Añade tu primera peli o serie/).count()) === 1);
   await ctx.close();

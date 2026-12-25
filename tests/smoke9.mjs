@@ -71,7 +71,7 @@ await page.waitForTimeout(300);
 ok("«La casa del dragón» en la pestaña No me interesa", (await page.getByText("La casa del dragón").count()) > 0);
 await page.getByText("La casa del dragón").first().click();
 await page.waitForTimeout(400);
-ok("ficha con temporadas hidratadas (T1+T2 = 18 caps)", (await page.getByText("0/18 capítulos · toca el último visto").count()) > 0);
+ok("ficha con temporadas hidratadas (T1+T2 = 18 caps)", (await page.getByText("0/18 capítulos", { exact: true }).count()) > 0);
 await page.getByRole("button", { name: "Cerrar ficha" }).click();
 await page.waitForTimeout(300);
 await page.screenshot({ path: "shot9-skipped-series.png" });

@@ -235,8 +235,10 @@ export async function fetchExtras(item, apiKey) {
   try { cache = JSON.parse(localStorage.getItem(EXTRAS_CACHE)) || {}; } catch { cache = {}; }
   const k = `${item.type}:${item.tmdbId}`;
   const hit = cache[k];
-  // (las guardadas antes de que hubiera opiniones se vuelven a pedir)
-  if (hit && Date.now() - hit.ts < 7 * 864e5 && hit.data.reviews) return hit.data;
+  // (las guardadas antes de que hubiera opiniones, o fechas de capítulos, se vuelven a pedir;
+  // las de una serie que sigue en marcha duran un día: el próximo capítulo cambia)
+  const fresh = item.type === "series" && !hit?.data.air?.ended ? 864e5 : 7 * 864e5;
+  if (hit && Date.now() - hit.ts < fresh && hit.data.reviews && (item.type !== "series" || hit.data.air)) return hit.data;
   const kind = item.type === "series" ? "tv" : "movie";
   const q = new URLSearchParams({
     api_key: apiKey, language: "es-ES",
@@ -254,6 +256,11 @@ export async function fetchExtras(item, apiKey) {
     || vids.find((v) => v.type === "Trailer") || vids[0];
   const reviews = spanishReviews(j.reviews?.results);
   const data = { providers, cast, director, trailer: pick ? `https://www.youtube.com/watch?v=${pick.key}` : "", reviews };
+  // próximo y último capítulo, para enseñarlos en la ficha sin tener que buscarlos
+  if (kind === "tv") {
+    const ep = (e) => (e?.air_date ? { s: e.season_number, e: e.episode_number, air: e.air_date } : null);
+    data.air = { next: ep(j.next_episode_to_air), last: ep(j.last_episode_to_air), ended: ["Ended", "Canceled"].includes(j.status) };
+  }
   cache[k] = { ts: Date.now(), data };
   saveCache(EXTRAS_CACHE, cache, 7 * 864e5);
   return data;
