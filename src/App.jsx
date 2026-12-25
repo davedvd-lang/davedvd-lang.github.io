@@ -8,7 +8,7 @@ import {
 import { seedLibrary, catalog } from "./data.js";
 import {
   checkSeasonUpdates, enrichPosters, freeCacheSpace, fetchClassics, fetchExtras, fetchSeasonDates, fetchTrending, hasBuiltInKey, hasOwnTmdbKey, hydrateTmdbItem, loadPosterCache,
-  loadTmdbKey, posterKey, saveTmdbKey, searchTmdb, fetchStarterPicks, fetchNews, fetchMyEpisodes, dayFromToday, NOT_MINE, genreES, readableTitles,
+  loadTmdbKey, posterKey, saveTmdbKey, searchTmdb, fetchStarterPicks, fetchNews, fetchMyEpisodes, dayFromToday, NOT_MINE, genreES, readableTitles, readableCards,
 } from "./enrich.js";
 import { shareCard, shareRecap } from "./share.js";
 import { buildRecap, recapSeason, recapYear, seenAt } from "./recap.js";
@@ -205,10 +205,13 @@ const plainPoster = (type) => ({ from: "#3b4863", to: "#0b0e16", emoji: type ===
     interesa (en una videoteca de Descubrir, la inmensa mayoría) no se guarda la sinopsis:
     si abres su ficha se pide otra vez (extras.synopsis). */
 function lean(i) {
-  const { poster, synopsis, ...rest } = i;
+  const { poster, synopsis, synopsisEn, ...rest } = i;
   const plain = plainPoster(i.type);
   if (poster && (poster.from !== plain.from || poster.to !== plain.to || poster.emoji !== plain.emoji)) rest.poster = poster;
-  if (synopsis && !(i.status === "skipped" && i.tmdbId)) rest.synopsis = synopsis;
+  if (synopsis && !(i.status === "skipped" && i.tmdbId)) {
+    rest.synopsis = synopsis;
+    if (synopsisEn) rest.synopsisEn = true;
+  }
   return rest;
 }
 
@@ -1567,6 +1570,9 @@ const SCOPE_TEXT = {
   none: "Sin avisos de esta serie",
 };
 
+/** Marca de que un texto no está en español (TMDB no lo tiene traducido). */
+const InEnglish = () => <span className="mr-1.5 inline-block rounded-full bg-white/5 px-2 text-[10px] font-bold uppercase leading-5 tracking-wide text-fog/80 ring-1 ring-line">en inglés</span>;
+
 /** «Próximo capítulo: T2·E4 · Mañana», a la vista al abrir una serie. */
 function EpisodeNews({ air }) {
   const today = dayFromToday(0);
@@ -1667,7 +1673,9 @@ function DetailSheet({ item, preview = false, alerts, extras, update, onApplyUpd
           {isSeries && extras?.air && <EpisodeNews air={extras.air} />}
 
           {(item.synopsis || extras?.synopsis) && (
-            <p className="text-sm leading-relaxed text-fog">{item.synopsis || extras.synopsis}</p>
+            <p className="text-sm leading-relaxed text-fog">
+              {(item.synopsis ? item.synopsisEn : extras.synopsisEn) && <InEnglish />}{item.synopsis || extras.synopsis}
+            </p>
           )}
 
           {(extras?.director || extras?.cast?.length > 0) && (
@@ -2499,7 +2507,9 @@ function DiscoverDeck({ cards, left, reopenIn, canLoadMore, busy, canUndo, onUnd
                   <p className="text-xs text-fog">
                     {c.type === "movie" ? "Película" : "Serie"}{c.year ? ` · ${c.year}` : ""}{c.runtime ? ` · ${c.runtime} min` : ""}
                   </p>
-                  {c.synopsis && <p className="line-clamp-4 text-sm leading-relaxed text-fog">{c.synopsis}</p>}
+                  {c.synopsis
+                    ? <p className="line-clamp-4 text-sm leading-relaxed text-fog">{c.synopsisEn && <InEnglish />}{c.synopsis}</p>
+                    : <p className="text-sm text-fog/60">Aún no tiene sinopsis. Toca la carta para ver su ficha.</p>}
                 </div>
                 {top && dir && (
                   <span
@@ -3292,7 +3302,8 @@ export default function App() {
   // lo que era «No me interesa» se guardó sin sinopsis: si vuelve a interesarte, la recupera
   useEffect(() => {
     const got = detail && !detail.synopsis && detail.status !== "skipped" && extras[`${detail.type}:${detail.tmdbId}`]?.synopsis;
-    if (got) setLib((L) => L.map((i) => (i.id === detail.id ? { ...i, synopsis: got } : i)));
+    const en = extras[`${detail?.type}:${detail?.tmdbId}`]?.synopsisEn;
+    if (got) setLib((L) => L.map((i) => (i.id === detail.id ? { ...i, synopsis: got, ...(en ? { synopsisEn: true } : {}) } : i)));
   }, [detail, extras]);
 
   // ¿queda sitio para guardar?
@@ -3711,7 +3722,8 @@ export default function App() {
     while (added < target && tries < budget) {
       tries += 1;
       page += 1;
-      const batch = (await fetchDeckPage(page)).filter((c) => !seen.has(itemKey(c)));
+      // (solo las que se van a enseñar: arreglar textos cuesta una consulta por carta)
+      const batch = await readableCards((await fetchDeckPage(page)).filter((c) => !seen.has(itemKey(c))), tmdbKey);
       batch.forEach((c) => seen.add(itemKey(c)));
       added += batch.length;
       onBatch(batch, page);

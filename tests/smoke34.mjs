@@ -39,7 +39,7 @@ const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, de
 await ctx.route(/api\.themoviedb\.org/, (r) => {
   const u = new URL(r.request().url());
   const id = /\/3\/(?:tv|movie)\/(\d+)$/.exec(u.pathname)?.[1];
-  if (id && u.searchParams.get("language") === "en-US") { pedidos.push(id); return r.fulfill({ json: { name: EN[id] ?? "제목", ...OTROS[id] } }); }
+  if (id && u.searchParams.get("language") === "en-US") { if (!/credits/.test(u.search)) pedidos.push(id); /* con credits, es la ficha */ return r.fulfill({ json: { name: EN[id] ?? "제목", ...OTROS[id] } }); }
   return r.fulfill({ json: id ? { seasons: [] } : { results: [] } });
 });
 await ctx.route(/(tvmaze|itunes\.apple|image\.tmdb)/, (r) => r.abort());

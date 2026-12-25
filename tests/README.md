@@ -47,6 +47,7 @@ ajusta `executablePath` al principio de cada script si tu Chromium no está en
 | smoke29.mjs | avisos de capítulos: apagados por defecto, permiso, qué se programa (y qué no), reprogramar sin duplicados, tocar el aviso, apagar, permiso denegado, web |
 | smoke30.mjs | **el camino real de Android** (puente nativo auténtico, `android-bridge.mjs`): avisos, permiso retirado, tocar un aviso, botón atrás, copia de seguridad, compartir y exportar |
 | smoke31.mjs | lo que ves ahora frente a lo que ya habías visto: Descubrir sin fecha, cambiar cuándo la viste, repaso de las antiguas, Vistas en dos grupos, Stats y racha |
+| smoke38.mjs | Descubrir, buscador y ficha legibles: títulos en otro alfabeto, cartas sin sinopsis (otra traducción o la inglesa, avisando), reparto y dirección, TMDB lento |
 | smoke37.mjs | tablet de pie y tumbada (la del usuario, 11 pulgadas): aprovecha el ancho, nada se sale, ventanas centradas; y un móvil, también tumbado, sigue siendo un móvil |
 | smoke36.mjs | videoteca enorme (3.000 y pico títulos): se guarda ligera sin perder nada, listas por tramos, avisos de poco sitio y de lleno, exportar e importar |
 | smoke35.mjs | guía rápida (primera vez, saltar, practicar, «atrás», ofrecida a quien ya usaba la app, siempre en Stats) y próximo capítulo a la vista en la ficha |

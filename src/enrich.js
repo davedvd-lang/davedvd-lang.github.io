@@ -126,10 +126,10 @@ const mapTmdbResult = (r) => ({
 export async function searchTmdb(query, apiKey) {
   const q = new URLSearchParams({ api_key: apiKey, language: "es-ES", query, include_adult: "false" });
   const j = await getJSON(`https://api.themoviedb.org/3/search/multi?${q}`);
-  return (j.results || [])
+  return readableCards((j.results || [])
     .filter((r) => r.media_type === "movie" || r.media_type === "tv")
     .slice(0, 12)
-    .map(mapTmdbResult);
+    .map(mapTmdbResult), apiKey, { texts: false });
 }
 
 /** Candidatos para «Descubrir»: lo más visto de la semana en TMDB. */
@@ -225,6 +225,7 @@ export async function hydrateTmdbItem(result, apiKey) {
 /* ---------- extras de ficha: plataformas, reparto, dirección y tráiler ---------- */
 
 const EXTRAS_CACHE = "butaca:extras:v1";
+const EXTRAS_V = 2; // súbelo al añadir un dato a fetchExtras. 2: nombres y sinopsis legibles
 
 /** Todo en UNA llamada (append_to_response): plataformas de suscripción en España
     (datos de JustWatch), reparto, dirección/creadores y tráiler de YouTube
@@ -235,10 +236,9 @@ export async function fetchExtras(item, apiKey) {
   try { cache = JSON.parse(localStorage.getItem(EXTRAS_CACHE)) || {}; } catch { cache = {}; }
   const k = `${item.type}:${item.tmdbId}`;
   const hit = cache[k];
-  // (las guardadas antes de que hubiera opiniones, o fechas de capítulos, se vuelven a pedir;
-  // las de una serie que sigue en marcha duran un día: el próximo capítulo cambia)
+  // (las guardadas por una versión con menos datos se vuelven a pedir; las de una serie que sigue en marcha duran un día: el próximo capítulo cambia)
   const fresh = item.type === "series" && !hit?.data.air?.ended ? 864e5 : 7 * 864e5;
-  if (hit && Date.now() - hit.ts < fresh && hit.data.reviews && hit.data.synopsis !== undefined && (item.type !== "series" || hit.data.air)) return hit.data;
+  if (hit && Date.now() - hit.ts < fresh && hit.data.v === EXTRAS_V) return hit.data;
   const kind = item.type === "series" ? "tv" : "movie";
   const q = new URLSearchParams({
     api_key: apiKey, language: "es-ES",
@@ -247,15 +247,28 @@ export async function fetchExtras(item, apiKey) {
   });
   const j = await getJSON(`https://api.themoviedb.org/3/${kind}/${item.tmdbId}?${q}`);
   const providers = [...new Set((j["watch/providers"]?.results?.ES?.flatrate || []).map((p) => p.provider_name))].slice(0, 4);
-  const cast = (j.credits?.cast || []).slice(0, 4).map((p) => p.name);
-  const director = kind === "tv"
-    ? (j.created_by || []).map((p) => p.name).join(", ")
-    : (j.credits?.crew || []).filter((p) => p.job === "Director").map((p) => p.name).join(", ");
+  let actors = (j.credits?.cast || []).slice(0, 4);
+  let makers = kind === "tv" ? j.created_by || [] : (j.credits?.crew || []).filter((p) => p.job === "Director");
+  let text = { synopsis: j.overview || "" };
+  // nombres en coreano, chino… o sin sinopsis: se completan con la ficha en inglés
+  const odd = (p) => OTHER_SCRIPT.test(p.name || "");
+  if (!text.synopsis || actors.some(odd) || makers.some(odd)) {
+    try {
+      const en = await foreignSheet(kind, item.tmdbId, apiKey, ",credits");
+      const names = new Map([...(en.credits?.cast || []), ...(en.credits?.crew || []), ...(en.created_by || [])].map((p) => [p.id, p.name]));
+      const readable = (p) => (odd(p) && names.get(p.id) ? { ...p, name: names.get(p.id) } : p);
+      actors = actors.map(readable);
+      makers = makers.map(readable);
+      if (!text.synopsis) text = { synopsis: "", ...pickSynopsis(en) };
+    } catch { /* con lo que hay */ }
+  }
+  const cast = actors.map((p) => p.name);
+  const director = makers.map((p) => p.name).join(", ");
   const vids = (j.videos?.results || []).filter((v) => v.site === "YouTube" && (v.type === "Trailer" || v.type === "Teaser"));
   const pick = vids.find((v) => v.iso_639_1 === "es" && v.type === "Trailer")
     || vids.find((v) => v.type === "Trailer") || vids[0];
   const reviews = spanishReviews(j.reviews?.results);
-  const data = { providers, cast, director, trailer: pick ? `https://www.youtube.com/watch?v=${pick.key}` : "", reviews, synopsis: j.overview || "" };
+  const data = { providers, cast, director, trailer: pick ? `https://www.youtube.com/watch?v=${pick.key}` : "", reviews, ...text, v: EXTRAS_V };
   // próximo y último capítulo, para enseñarlos en la ficha sin tener que buscarlos
   if (kind === "tv") {
     const ep = (e) => (e?.air_date ? { s: e.season_number, e: e.episode_number, air: e.air_date } : null);
@@ -411,7 +424,17 @@ const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/u;
 /** El título que se pueda leer: el inglés; si no, otra traducción o un título alternativo
     (muchas series coreanas recientes no tienen ficha en inglés, pero sí nombre). */
 async function latinTitle(kind, id, apiKey) {
-  const j = await tmdbGet(`${kind}/${id}`, apiKey, { language: "en-US", append_to_response: "translations,alternative_titles" });
+  return pickTitle(await foreignSheet(kind, id, apiKey));
+}
+/** La ficha en inglés con sus traducciones: de ahí salen los textos que en español faltan. */
+const foreignSheet = (kind, id, apiKey, more = "") =>
+  tmdbGet(`${kind}/${id}`, apiKey, { language: "en-US", append_to_response: `translations,alternative_titles${more}` });
+/** Sinopsis cuando en español de España no hay: la de otro español; si no, la inglesa. */
+function pickSynopsis(j) {
+  const es = (j.translations?.translations || []).find((x) => x.iso_639_1 === "es" && x.data?.overview);
+  return es ? { synopsis: es.data.overview } : j.overview ? { synopsis: j.overview, synopsisEn: true } : {};
+}
+function pickTitle(j) {
   const ok = (t) => (t && !OTHER_SCRIPT.test(t) ? t : "");
   const main = ok(j.name || j.title);
   if (main) return main;
@@ -451,6 +474,23 @@ export async function readableTitles(lib, apiKey, onTitle) {
   });
   saveCache(TITLES_CACHE, cache, 7 * 864e5);
   try { localStorage.removeItem("butaca:titles:v1"); } catch { /* nada */ }
+}
+
+/** Cartas (Descubrir, buscador) que se puedan leer: títulos en otro alfabeto y, si `texts`,
+    las que vienen sin sinopsis. Con tope de tiempo: mejor una carta en coreano que esperar. */
+export async function readableCards(cards, apiKey, { texts = true, wait = 2500 } = {}) {
+  const need = cards.filter((c) => c.tmdbId && (OTHER_SCRIPT.test(c.title || "") || (texts && !c.synopsis)));
+  if (!need.length || !apiKey) return cards;
+  const fixed = new Map();
+  const work = Promise.all(need.map(async (c) => {
+    try {
+      const j = await foreignSheet(c.type === "series" ? "tv" : "movie", c.tmdbId, apiKey);
+      const title = OTHER_SCRIPT.test(c.title || "") ? pickTitle(j) || c.title : c.title;
+      fixed.set(c, { ...c, title, ...(c.synopsis ? {} : pickSynopsis(j)) });
+    } catch { /* se queda como venía */ }
+  }));
+  await Promise.race([work, new Promise((r) => setTimeout(r, wait))]);
+  return cards.map((c) => fixed.get(c) || c);
 }
 
 /** Como Promise.all, pero de n en n (para no ametrallar a TMDB). */
