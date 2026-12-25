@@ -609,7 +609,7 @@ function QuickStart({ apiKey, onDone, onSkip }) {
 
   return (
     <div className="fixed inset-0 z-[60] flex flex-col bg-ink" role="dialog" aria-modal="true" aria-label="Primeros pasos">
-      <header className="px-5 pt-[max(env(safe-area-inset-top),20px)]">
+      <header className="px-5 pt-[max(env(safe-area-inset-top),20px)] tab:gutter">
         <div className="flex items-center justify-between">
           <p className="text-xs font-semibold tracking-widest text-brass">PRIMEROS PASOS</p>
           {!saving && (
@@ -639,19 +639,19 @@ function QuickStart({ apiKey, onDone, onSkip }) {
         </div>
       </header>
 
-      <div className="mt-3 flex-1 overflow-y-auto px-5 pb-4">
+      <div className="mt-3 flex-1 overflow-y-auto px-5 pb-4 tab:gutter">
         {failed ? (
           <p className="mt-10 text-center text-sm leading-relaxed text-fog">
             Ahora mismo no hay conexión. Puedes saltarte esto y añadir títulos luego con el botón{" "}
             <span className="font-bold text-brass">[+]</span>.
           </p>
         ) : !list ? (
-          <div className="grid grid-cols-3 gap-2.5" aria-label="Cargando">
+          <div className="grid grid-cols-3 gap-2.5 tab:grid-cols-5 wide:grid-cols-7" aria-label="Cargando">
             {Array.from({ length: 9 }, (_, i) => <div key={i} className="aspect-[2/3] animate-pulse rounded-xl bg-panel" />)}
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-3 gap-2.5 tab:grid-cols-5 wide:grid-cols-7">
               {list.map((c) => {
                 const st = picks[keyOf(c)]?.status;
                 return (
@@ -687,7 +687,7 @@ function QuickStart({ apiKey, onDone, onSkip }) {
         )}
       </div>
 
-      <div className="border-t border-line bg-ink/95 px-5 pb-[max(env(safe-area-inset-bottom),14px)] pt-3">
+      <div className="border-t border-line bg-ink/95 px-5 pb-[max(env(safe-area-inset-bottom),14px)] pt-3 tab:gutter">
         <button
           onClick={finish}
           disabled={!chosen.length || !!saving}
@@ -1007,7 +1007,7 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
   const watchlist = lib.filter((i) => i.status === "watchlist");
   // «Para esta noche»: lo que ya se puede ver (si todo está por estrenar, eso con su fecha)
   const outNow = watchlist.filter((i) => !notOutYet(i));
-  const tonight = (outNow.length ? outNow : watchlist).slice(0, 4);
+  const tonight = (outNow.length ? outNow : watchlist).slice(0, 6); // en el móvil se ven 4
   // las que has visto de verdad, por cuándo las viste (no por cuándo las apuntaste)
   const watched = lib.filter((i) => i.status === "watched" && seenAt(i)).sort((a, b) => seenAt(b) - seenAt(a));
   const paused = lib.filter((i) => i.status === "paused");
@@ -1125,7 +1125,7 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
         )}
       </section>
 
-      <section className="px-5">
+      <section className="px-5 tab:grid tab:grid-cols-2 tab:gap-3">
         <button
           onClick={onDiscover}
           className="flex w-full items-center justify-between rounded-3xl bg-gradient-to-r from-brass/20 to-brass/5 p-4 ring-1 ring-brass/30 transition-transform active:scale-[.98]"
@@ -1140,7 +1140,7 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
           <button
             onClick={onNews}
             aria-label="Abrir Novedades"
-            className="mt-2.5 flex w-full items-center justify-between rounded-3xl bg-gradient-to-r from-mint/15 to-mint/5 p-4 ring-1 ring-mint/25 transition-transform active:scale-[.98]"
+            className="mt-2.5 flex w-full items-center justify-between rounded-3xl bg-gradient-to-r from-mint/15 tab:mt-0 to-mint/5 p-4 ring-1 ring-mint/25 transition-transform active:scale-[.98]"
           >
             <span className="text-left">
               <span className="block text-base font-extrabold tracking-tight text-snow">🗓️ Novedades</span>
@@ -1161,9 +1161,11 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
             <Dices size={13} /> Sorpréndeme
           </button>
         </div>
-        <div className="space-y-2.5">
-          {tonight.map((it) => (
-            <TonightRow key={it.id} item={it} onStart={onStart} onOpen={() => onOpen(it.id)} />
+        <div className="grid grid-cols-1 gap-2.5 tab:grid-cols-2">
+          {tonight.map((it, i) => (
+            <div key={it.id} className={i > 3 ? "hidden tab:block" : undefined}>
+              <TonightRow item={it} onStart={onStart} onOpen={() => onOpen(it.id)} />
+            </div>
           ))}
           {watchlist.length === 0 && (
             <button onClick={onAdd} className="w-full rounded-3xl border border-dashed border-line p-6 text-center text-sm text-fog">
@@ -1177,9 +1179,9 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
         <section className="px-5">
           <h2 className="mb-3 text-lg font-bold text-snow">Últimas vistas</h2>
           <div className="flex gap-3 overflow-x-auto no-scrollbar">
-            {watched.slice(0, 8).map((it) => (
-              <button key={it.id} onClick={() => onOpen(it.id)} className="w-20 shrink-0 text-left">
-                <Poster item={it} className="h-28 w-20 rounded-2xl ring-1 ring-line" emojiClass="text-2xl" />
+            {watched.slice(0, 12).map((it, i) => (
+              <button key={it.id} onClick={() => onOpen(it.id)} className={`w-20 shrink-0 text-left tab:w-28 ${i > 7 ? "hidden tab:block" : ""}`}>
+                <Poster item={it} className="h-28 w-20 rounded-2xl ring-1 ring-line tab:h-40 tab:w-28" emojiClass="text-2xl" />
                 <p className="mt-1.5 truncate text-[11px] font-semibold text-fog">{it.title}</p>
                 {it.rating ? <Stars value={it.rating} /> : null}
               </button>
@@ -1216,7 +1218,7 @@ function RateMany({ items, onRate, onClose }) {
   const [limit, more] = useChunks(items.length, "nota", 40);
   return (
     <div className="fixed inset-0 z-[60] flex flex-col bg-ink" role="dialog" aria-modal="true" aria-label="Poner nota">
-      <header className="mx-auto w-full max-w-md px-5 pt-[max(env(safe-area-inset-top),20px)]">
+      <header className="mx-auto w-full max-w-md px-5 pt-[max(env(safe-area-inset-top),20px)] tab:max-w-4xl">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-[24px] font-extrabold leading-tight tracking-tight text-snow">¿Qué nota les pones?</h2>
           <button onClick={onClose} className="shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold text-fog ring-1 ring-line active:scale-95">
@@ -1227,7 +1229,7 @@ function RateMany({ items, onRate, onClose }) {
           Toca las estrellas. Las que no recuerdes, déjalas: podrás hacerlo luego en <span className="text-snow">Vistas</span>.
         </p>
       </header>
-      <div className="mx-auto mt-4 min-h-0 w-full max-w-md flex-1 space-y-2 overflow-y-auto px-5 pb-4">
+      <div className="mx-auto mt-4 grid min-h-0 w-full max-w-md flex-1 grid-cols-1 content-start gap-2 overflow-y-auto px-5 pb-4 tab:max-w-4xl tab:grid-cols-2">
         {items.slice(0, limit).map((it) => (
           <div key={it.id} className="flex items-center gap-3 rounded-2xl bg-panel p-2.5 ring-1 ring-line">
             <Poster item={it} className="h-20 w-14 shrink-0 rounded-xl" emojiClass="text-2xl" />
@@ -1253,7 +1255,7 @@ function RateMany({ items, onRate, onClose }) {
         {more}
       </div>
       <div className="border-t border-line bg-ink/95">
-        <div className="mx-auto w-full max-w-md px-5 pb-[max(env(safe-area-inset-bottom),14px)] pt-3">
+        <div className="mx-auto w-full max-w-md px-5 pb-[max(env(safe-area-inset-bottom),14px)] pt-3 tab:max-w-4xl">
           <button onClick={onClose} className="w-full rounded-full bg-brass py-3.5 text-sm font-bold text-ink shadow-lg shadow-brass/25 transition-transform active:scale-95">
             {done ? `Listo · ${done} de ${items.length} con nota` : "Seguir sin poner nota"}
           </button>
@@ -1395,7 +1397,7 @@ function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResu
             <span className="text-[11px] text-fog/60">ya las habías visto · {g.total}</span>
           </div>
         )}
-        <div className="mt-4 grid grid-cols-3 gap-3">
+        <div className="mt-4 grid grid-cols-3 gap-3 tab:grid-cols-5 tab:gap-4 wide:grid-cols-7">
           {g.list.map((it) => {
             const prog = isSeries ? seriesProgress(it) : null;
             const left = lastSeenLabel(it);
@@ -1615,12 +1617,17 @@ function DetailSheet({ item, preview = false, alerts, extras, update, onApplyUpd
   const releaseEp = () => clearTimeout(lpTimer.current);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-40 flex items-end justify-center tab:items-center" role="dialog" aria-modal="true">
       <button className="absolute inset-0 bg-black/60 backdrop-blur-sm animate-fadein" onClick={onClose} aria-label="Cerrar" />
-      <div className="animate-sheet relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-[28px] bg-panel ring-1 ring-line">
+      <div className="animate-sheet relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-[28px] bg-panel ring-1 ring-line tab:max-w-2xl tab:rounded-[28px]">
         <div className="sticky top-0 z-10">
-          <Poster item={item} className="h-36 w-full" emojiClass="text-6xl" />
-          <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-panel to-transparent" />
+          {/* en tablet, el cartel entero a un lado y de fondo él mismo, desenfocado: estirado
+              a todo el ancho se veía borroso y solo un trozo */}
+          <div className="overflow-hidden">
+            <Poster item={item} className="h-36 w-full tab:h-56 tab:scale-110 tab:opacity-50 tab:blur-2xl" emojiClass="text-6xl" />
+          </div>
+          <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-panel to-transparent tab:h-28" />
+          <Poster item={item} className="hidden tab:absolute tab:bottom-3 tab:left-5 tab:flex tab:h-44 tab:w-[7.35rem] tab:rounded-2xl tab:shadow-2xl tab:shadow-black/60 tab:ring-1 tab:ring-line" emojiClass="text-5xl" />
           <button
             onClick={onClose}
             className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-snow backdrop-blur transition-transform active:scale-90"
@@ -1628,11 +1635,11 @@ function DetailSheet({ item, preview = false, alerts, extras, update, onApplyUpd
           >
             <X size={18} />
           </button>
-          <div className="absolute inset-x-5 bottom-2">
-            <h2 className="text-2xl font-extrabold tracking-tight text-snow drop-shadow">{item.title}</h2>
+          <div className="absolute inset-x-5 bottom-2 tab:bottom-4 tab:left-[9.6rem]">
+            <h2 className="text-2xl font-extrabold tab:text-3xl tracking-tight text-snow drop-shadow">{item.title}</h2>
           </div>
           {epDate && (
-            <p key={epDate.key} className="animate-fadein absolute left-4 right-16 top-4 rounded-2xl bg-black/75 px-3.5 py-2.5 text-xs font-bold leading-snug text-snow ring-1 ring-brass/40 backdrop-blur">
+            <p key={epDate.key} className="animate-fadein absolute left-4 right-16 top-4 rounded-2xl bg-black/75 tab:left-[9.6rem] px-3.5 py-2.5 text-xs font-bold leading-snug text-snow ring-1 ring-brass/40 backdrop-blur">
               {epDate.msg}
             </p>
           )}
@@ -1699,7 +1706,7 @@ function DetailSheet({ item, preview = false, alerts, extras, update, onApplyUpd
           {showTrailer && (
             <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 p-4" role="dialog" aria-modal="true">
               <button className="absolute inset-0 bg-black/90 animate-fadein" onClick={() => setShowTrailer(false)} aria-label="Cerrar tráiler" />
-              <div className="relative aspect-video w-full max-w-md overflow-hidden rounded-2xl bg-black ring-1 ring-line shadow-2xl shadow-black">
+              <div className="relative aspect-video w-full max-w-md tab:max-w-3xl overflow-hidden rounded-2xl bg-black ring-1 ring-line shadow-2xl shadow-black">
                 <iframe
                   src={`https://www.youtube-nocookie.com/embed/${trailerKey}?autoplay=1&rel=0&hl=es`}
                   title={`Tráiler de ${item.title}`}
@@ -1987,9 +1994,9 @@ function AddSheet({ lib, tmdbKey, onClose, onAdd, onPreview }) {
   const results = pool.filter((c) => filter === "all" || c.type === filter);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-40 flex items-end justify-center tab:items-center" role="dialog" aria-modal="true">
       <button className="absolute inset-0 bg-black/60 backdrop-blur-sm animate-fadein" onClick={onClose} aria-label="Cerrar" />
-      <div className="animate-sheet relative flex h-[88dvh] w-full max-w-md flex-col rounded-t-[28px] bg-panel ring-1 ring-line">
+      <div className="animate-sheet relative flex h-[88dvh] w-full max-w-md flex-col rounded-t-[28px] bg-panel ring-1 ring-line tab:max-w-2xl tab:rounded-[28px]">
         <div className="space-y-3 p-5 pb-3">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-extrabold tracking-tight text-snow">Añadir título</h2>
@@ -2206,7 +2213,7 @@ function NewsSection({ title, hint, children, count }) {
         <h3 className="text-base font-bold text-snow">{title}</h3>
         {hint && <span className="text-[11px] text-fog/60">{hint}</span>}
       </div>
-      <div className="space-y-2">{children}</div>
+      <div className="grid grid-cols-1 gap-2 tab:grid-cols-2">{children}</div>
     </section>
   );
 }
@@ -2264,7 +2271,7 @@ function NewsView({ lib, tmdbKey, alerts, onOpen, onClose }) {
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-ink" role="dialog" aria-modal="true" aria-label="Novedades">
-      <div className="px-5 pb-2 pt-[max(env(safe-area-inset-top),24px)]">
+      <div className="px-5 pb-2 pt-[max(env(safe-area-inset-top),24px)] tab:gutter">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-xl font-extrabold tracking-tight text-snow">🗓️ Novedades</h2>
           <button onClick={onClose} className="flex h-9 w-9 items-center justify-center rounded-full bg-white/5 text-snow transition-transform active:scale-90" aria-label="Cerrar Novedades">
@@ -2287,7 +2294,7 @@ function NewsView({ lib, tmdbKey, alerts, onOpen, onClose }) {
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-[max(env(safe-area-inset-bottom),20px)]">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-[max(env(safe-area-inset-bottom),20px)] tab:gutter">
         {tab === "series" && alerts && !alerts.on
           && lib.some((i) => i.type === "series" && i.tmdbId && (i.status === "watching" || i.status === "paused")) && (
           <button
@@ -2390,7 +2397,7 @@ function DiscoverDeck({ cards, left, reopenIn, canLoadMore, busy, canUndo, onUnd
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-ink" role="dialog" aria-modal="true">
-      <div className="px-5 pb-2 pt-[max(env(safe-area-inset-top),24px)]">
+      <div className="px-5 pb-2 pt-[max(env(safe-area-inset-top),24px)] tab:mx-auto tab:w-full tab:max-w-xl">
         {/* El contador tiene fila propia junto al título. Antes iba al final de la pista
             y, al aparecer «Deshacer», la columna se estrechaba tanto que «quedan N»
             acababa enterrado en la cuarta línea de letra pequeña. En pantallas
@@ -2424,7 +2431,7 @@ function DiscoverDeck({ cards, left, reopenIn, canLoadMore, busy, canUndo, onUnd
         <p className="text-xs text-fog/70">toca la carta para ver su ficha completa</p>
       </div>
 
-      <div className="relative min-h-0 flex-1 px-6 py-3">
+      <div className="relative min-h-0 flex-1 px-6 py-3 tab:mx-auto tab:w-full tab:max-w-xl">
         {left <= 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
             <p className="text-4xl">🌙</p>
@@ -2481,13 +2488,13 @@ function DiscoverDeck({ cards, left, reopenIn, canLoadMore, busy, canUndo, onUnd
                 } : undefined}
                 onPointerCancel={top ? () => { startRef.current = null; dragRef.current = null; setDrag(null); } : undefined}
               >
-                <Poster item={c} className="h-3/5 w-full" emojiClass="text-7xl" />
+                <Poster item={c} className="h-3/5 w-full tab:portrait:h-3/4" emojiClass="text-7xl" />
                 {c.tmdbRating && (
                   <span className="absolute right-3 top-3 flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-xs font-bold text-brass2 backdrop-blur">
                     <Star size={11} className="fill-brass2" /> {c.tmdbRating}
                   </span>
                 )}
-                <div className="flex h-2/5 flex-col gap-1.5 p-4">
+                <div className="flex h-2/5 flex-col gap-1.5 p-4 tab:portrait:h-1/4">
                   <p className="text-xl font-extrabold tracking-tight text-snow">{c.title}</p>
                   <p className="text-xs text-fog">
                     {c.type === "movie" ? "Película" : "Serie"}{c.year ? ` · ${c.year}` : ""}{c.runtime ? ` · ${c.runtime} min` : ""}
@@ -2548,7 +2555,7 @@ function TabBar({ tab, onTab, onAdd }) {
   );
   return (
     <nav className="pointer-events-auto sticky bottom-0 z-30 border-t border-line bg-ink/85 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-md items-center px-2 pb-[max(env(safe-area-inset-bottom),8px)] pt-1">
+      <div className="mx-auto flex max-w-md items-center px-2 pb-[max(env(safe-area-inset-bottom),8px)] pt-1 tab:max-w-2xl">
         <Item id="home" icon={Home} label="Hoy" />
         <Item id="movie" icon={Film} label="Pelis" />
         <div className="flex flex-1 justify-center">
@@ -2811,7 +2818,7 @@ function SeenReview({ lib, onSave, onClose }) {
   const toggle = (id) => setPast((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-ink" role="dialog" aria-modal="true" aria-label="Repasar vistas">
-      <header className="px-5 pt-[max(env(safe-area-inset-top),24px)]">
+      <header className="px-5 pt-[max(env(safe-area-inset-top),24px)] tab:gutter">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-xl font-extrabold tracking-tight text-snow">¿Cuándo las viste?</h2>
           <button onClick={onClose} className="flex h-9 w-9 items-center justify-center rounded-full bg-white/5 text-snow active:scale-90" aria-label="Cerrar repaso">
@@ -2823,8 +2830,8 @@ function SeenReview({ lib, onSave, onClose }) {
           Toca las que sí viste el día que las apuntaste (o al revés).
         </p>
       </header>
-      <div className="mt-3 min-h-0 flex-1 overflow-y-auto px-5 pb-4">
-        <div className="grid grid-cols-3 gap-2.5">
+      <div className="mt-3 min-h-0 flex-1 overflow-y-auto px-5 pb-4 tab:gutter">
+        <div className="grid grid-cols-3 gap-2.5 tab:grid-cols-5 wide:grid-cols-7">
           {list.map(({ item }) => {
             const old = past.has(item.id);
             return (
@@ -2845,7 +2852,7 @@ function SeenReview({ lib, onSave, onClose }) {
           })}
         </div>
       </div>
-      <div className="border-t border-line bg-ink/95 px-5 pb-[max(env(safe-area-inset-bottom),14px)] pt-3">
+      <div className="border-t border-line bg-ink/95 px-5 pb-[max(env(safe-area-inset-bottom),14px)] pt-3 tab:gutter">
         <button
           onClick={() => onSave(list.map((d) => d.item.id), past)}
           className="w-full rounded-full bg-brass py-3.5 text-sm font-bold text-ink shadow-lg shadow-brass/25 transition-transform active:scale-95"
@@ -2900,7 +2907,7 @@ function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImp
       <h1 className="flex items-center gap-2.5 text-[26px] font-extrabold tracking-tight text-snow">
         <Sparkles className="text-brass" size={24} /> Tu tiempo en pantalla
       </h1>
-      <div className="mt-5 grid grid-cols-2 gap-3">
+      <div className="mt-5 grid grid-cols-2 gap-3 tab:grid-cols-5">
         {cells.map((c) => (
           <div key={c.label} className="rounded-3xl bg-panel p-4 ring-1 ring-line">
             <c.icon size={18} className="text-brass" />
@@ -2912,7 +2919,7 @@ function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImp
       {podium.length > 0 && (
         <section className="mt-6">
           <h2 className="mb-3 text-lg font-bold text-snow">Tu podio</h2>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-3 gap-3 tab:max-w-lg">
             {podium.map((it, i) => (
               <div key={it.id} className="text-center">
                 <div className="relative">
@@ -3000,6 +3007,8 @@ function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImp
         </p>
       </div>
 
+      {/* en tablet, en dos columnas */}
+      <div className="tab:mt-3 tab:columns-2 tab:gap-3 tab:[&>*]:mb-3 tab:[&>*]:mt-0 tab:[&>*]:break-inside-avoid">
       {recap && <div className="mt-3"><RecapCard {...recap} /></div>}
 
       {doubtful.length > 0 && (
@@ -3107,6 +3116,8 @@ function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImp
             }}
           />
         </div>
+      </div>
+
       </div>
 
       <button
@@ -3947,7 +3958,7 @@ export default function App() {
 
   return (
     <PosterCtx.Provider value={posters}>
-    <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-ink text-snow">
+    <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-ink text-snow tab:max-w-5xl">
       {/* lo que sube al desplazar no se mezcla con la hora y la batería del móvil */}
       <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 z-20 h-[env(safe-area-inset-top)] bg-ink" data-testid="status-strip" />
       <main className="flex-1">

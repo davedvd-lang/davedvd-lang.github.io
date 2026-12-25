@@ -1,6 +1,13 @@
 @import "tailwindcss";
 @source "./";
 
+/* Tablet: ancho de sobra Y alto suficiente (un móvil tumbado sigue siendo un móvil). Todo lo
+   de tablet va con estas dos variantes; sin ellas, el móvil se ve exactamente igual. */
+@custom-variant tab (@media (min-width: 640px) and (min-height: 480px));
+@custom-variant wide (@media (min-width: 960px) and (min-height: 480px));
+/* margen lateral de las pantallas completas: el contenido no pasa de 60rem */
+@utility gutter { padding-inline: max(1.75rem, calc((100vw - 60rem) / 2)); }
+
 @theme {
   /* Paleta «sala de cine» */
   --color-ink: #0b0e16;    /* fondo: negro azulado, sala a oscuras */
