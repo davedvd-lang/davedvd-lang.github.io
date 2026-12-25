@@ -94,10 +94,27 @@ const tile = (page, name) => page.getByRole("dialog").getByRole("button", { name
 
   await page.getByRole("button", { name: "Añadir 4 a mi videoteca" }).click();
   await page.waitForTimeout(1500);
+
+  // ponerles nota seguidas (antes había que abrirlas de una en una)
+  const nota = page.getByRole("dialog", { name: "Poner nota" });
+  ok("   al añadirlas, pregunta la nota de las VISTAS (no de las otras)", (await nota.count()) === 1
+    && (await nota.getByRole("group").count()) === 2 && (await nota.getByText("Origen").count()) === 1 && (await nota.getByText("Severance").count()) === 0);
+  ok("   se puede dejar para luego", (await nota.getByRole("button", { name: "Ahora no" }).count()) === 1 && (await nota.getByRole("button", { name: "Seguir sin poner nota" }).count()) === 1);
+  await nota.getByRole("button", { name: "Origen: 3 estrellas" }).click();
+  await nota.getByRole("button", { name: "Origen: 5 estrellas" }).click();
+  await nota.getByRole("button", { name: "Breaking Bad: 4 estrellas" }).click();
+  await nota.getByRole("button", { name: "Breaking Bad: 4 estrellas" }).click(); // la misma: la quita
+  const estrella = await nota.getByRole("button", { name: "Origen: 5 estrellas" }).boundingBox();
+  ok(`   estrellas de buen tamaño para el dedo (${estrella.width}×${estrella.height}) y dentro`, estrella.width >= 40 && estrella.height >= 40 && estrella.x + estrella.width <= 360);
+  await page.screenshot({ path: "shot25-nota.png" });
+  ok("   lleva la cuenta", (await nota.getByRole("button", { name: "Listo · 1 de 2 con nota" }).count()) === 1);
+  await nota.getByRole("button", { name: "Listo · 1 de 2 con nota" }).click();
+  await page.waitForTimeout(300);
   ok("   se cierra y avisa", (await page.getByText("¿Qué has visto ya?").count()) === 0 && (await page.getByText(/¡Listo! 4 en tu videoteca/).count()) === 1);
   const lib = await page.evaluate(() => JSON.parse(localStorage.getItem("butaca:lib:v1")));
   const by = (t) => lib.find((i) => i.title === t);
   ok(`   4 títulos guardados (${lib.map((i) => `${i.title}:${i.status}`).join(", ")})`, lib.length === 4);
+  ok("   con su nota: Origen ★5; Breaking Bad, sin nota", by("Origen")?.rating === 5 && !by("Breaking Bad")?.rating);
   ok("   Origen vista, Interstellar por ver", by("Origen")?.status === "watched" && by("Interstellar")?.status === "watchlist");
   ok("   pelis con duración y género reales", by("Origen")?.runtime === 148 && /Ciencia ficción/.test(by("Origen")?.genre));
   const bb = by("Breaking Bad");

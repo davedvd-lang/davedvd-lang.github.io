@@ -27,7 +27,7 @@ self.addEventListener("activate", (e) => {
 });
 
 /** Guarda la carátula y, si se pasa del tope, tira las más antiguas (orden de entrada). */
-async function keepImage(req, res) {
+async function store(req, res) {
   const c = await caches.open(IMG_CACHE);
   try {
     await c.put(req, res.clone());
@@ -41,6 +41,14 @@ async function keepImage(req, res) {
   }
   const keys = await c.keys();
   if (keys.length > IMG_MAX) await Promise.all(keys.slice(0, keys.length - IMG_MAX).map((k) => c.delete(k)));
+}
+
+/* De una en una: al hacer scroll llegan decenas a la vez y, con la cuota llena, el hueco
+   que hacía una se lo comían las otras y alguna se quedaba sin guardar. */
+let turn = Promise.resolve();
+function keepImage(req, res) {
+  turn = turn.catch(() => {}).then(() => store(req, res));
+  return turn;
 }
 
 self.addEventListener("fetch", (e) => {

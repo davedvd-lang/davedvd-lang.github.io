@@ -124,11 +124,30 @@ await page.screenshot({ path: "shot34-novedades.png" });
 ok("   sin errores de JS", errors.length === 0);
 if (errors.length) console.log(errors);
 
+// ─── vistas sin nota, de antes: se puntúan seguidas desde «Vistas» ───
+await page.evaluate((lib) => localStorage.setItem("butaca:lib:v1", JSON.stringify(lib.map((i) => (/^Vista [0-4]$/.test(i.title) ? { ...i, rating: undefined } : i)))), LIB);
+await page.reload();
+await page.waitForTimeout(500);
+await nav("Pelis");
+ok("8. en «Por ver» no se habla de notas", (await page.getByText(/sin nota/).count()) === 0);
+await page.getByRole("button", { name: /^Vistas/ }).click();
+await page.waitForTimeout(200);
+await page.getByRole("button", { name: /5 sin nota/ }).click();
+await page.waitForTimeout(250);
+const nota = page.getByRole("dialog", { name: "Poner nota" });
+ok("   «5 sin nota» abre solo esas", (await nota.getByRole("group").count()) === 5);
+await nota.getByRole("button", { name: "Vista 0: 4 estrellas" }).click();
+await nota.getByRole("button", { name: "Vista 1: 1 estrella", exact: true }).click();
+ok("   al puntuarlas no se van de la lista", (await nota.getByRole("group").count()) === 5);
+await page.goBack();
+await page.waitForTimeout(300);
+ok("   «atrás» la cierra y lo puntuado queda guardado", (await nota.count()) === 0 && (await lib()).find((i) => i.title === "Vista 0").rating === 4 && (await page.getByRole("button", { name: /3 sin nota/ }).count()) === 1);
+
 // ─── una videoteca con todo por estrenar ───
 await page.evaluate((x) => localStorage.setItem("butaca:lib:v1", JSON.stringify([x])), LIB[0]);
 await page.reload();
 await page.waitForTimeout(500);
-ok("8. si todo está por estrenar, lo enseña con su fecha", /sale el 9 jul 2027 · Terror/.test(await texto()));
+ok("9. si todo está por estrenar, lo enseña con su fecha", /sale el 9 jul 2027 · Terror/.test(await texto()));
 
 await browser.close();
 console.log(fallos ? `\n${fallos} fallo(s)` : "\ntodo en verde");

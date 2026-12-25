@@ -1162,9 +1162,64 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
   );
 }
 
+/* ---------- ponerles nota seguidas ----------
+   En los primeros pasos se marcan de golpe 10 o 20 vistas, y para puntuarlas había que
+   abrirlas de una en una (lo vio el usuario). Sale al terminar de marcar, y desde
+   «Vistas» para las que se quedaron sin nota. Cada toque se guarda al momento. */
+function RateMany({ items, onRate, onClose }) {
+  useBackLayer(true, onClose);
+  const done = items.filter((i) => i.rating).length;
+  return (
+    <div className="fixed inset-0 z-[60] flex flex-col bg-ink" role="dialog" aria-modal="true" aria-label="Poner nota">
+      <header className="mx-auto w-full max-w-md px-5 pt-[max(env(safe-area-inset-top),20px)]">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-[24px] font-extrabold leading-tight tracking-tight text-snow">¿Qué nota les pones?</h2>
+          <button onClick={onClose} className="shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold text-fog ring-1 ring-line active:scale-95">
+            {done ? "Listo" : "Ahora no"}
+          </button>
+        </div>
+        <p className="mt-1.5 text-xs leading-relaxed text-fog">
+          Toca las estrellas. Las que no recuerdes, déjalas: podrás hacerlo luego en <span className="text-snow">Vistas</span>.
+        </p>
+      </header>
+      <div className="mx-auto mt-4 min-h-0 w-full max-w-md flex-1 space-y-2 overflow-y-auto px-5 pb-4">
+        {items.map((it) => (
+          <div key={it.id} className="flex items-center gap-3 rounded-2xl bg-panel p-2.5 ring-1 ring-line">
+            <Poster item={it} className="h-20 w-14 shrink-0 rounded-xl" emojiClass="text-2xl" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-bold text-snow">{it.title}</p>
+              <p className="text-[11px] text-fog">{it.type === "movie" ? "Peli" : "Serie"}{it.year ? ` · ${it.year}` : ""}</p>
+              <div className="-ml-1.5 mt-0.5 flex" role="group" aria-label={`Nota de ${it.title}`}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    onClick={() => onRate(it, it.rating === n ? undefined : n)} // repetir la misma la quita
+                    aria-label={`${it.title}: ${n} ${n === 1 ? "estrella" : "estrellas"}`}
+                    aria-pressed={it.rating === n}
+                    className="flex h-10 w-10 items-center justify-center transition-transform active:scale-90"
+                  >
+                    <Star size={27} className={n <= (it.rating || 0) ? "fill-brass text-brass" : "text-fog/40"} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="border-t border-line bg-ink/95">
+        <div className="mx-auto w-full max-w-md px-5 pb-[max(env(safe-area-inset-bottom),14px)] pt-3">
+          <button onClick={onClose} className="w-full rounded-full bg-brass py-3.5 text-sm font-bold text-ink shadow-lg shadow-brass/25 transition-transform active:scale-95">
+            {done ? `Listo · ${done} de ${items.length} con nota` : "Seguir sin poner nota"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ---------- pantalla: biblioteca (Pelis / Series) ---------- */
 
-function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResume }) {
+function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResume, onRateMany }) {
   const [sort, setSort] = useState("added");
   const [genreF, setGenreF] = useState("all");
   const [starF, setStarF] = useState("all"); // "all" | 1–5 | "none"
@@ -1263,6 +1318,16 @@ function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResu
             </button>
           ))}
         </div>
+      )}
+
+      {tab === "watched" && starCount("none") > 1 && (
+        <button
+          onClick={() => onRateMany(inTab.filter((i) => !i.rating))}
+          className="mt-3 flex w-full items-center gap-2 rounded-2xl bg-brass/10 px-3.5 py-2.5 text-left text-xs font-semibold text-brass2 ring-1 ring-brass/20 transition-transform active:scale-[.98]"
+        >
+          <Star size={14} className="shrink-0" /> {starCount("none")} sin nota
+          <span className="ml-auto flex items-center gap-0.5 font-bold text-brass">Ponérsela <ChevronRight size={14} /></span>
+        </button>
       )}
 
       {shown.length === 0 ? (
@@ -3057,6 +3122,7 @@ export default function App() {
   });
   const [tour, setTour] = useState(null);              // guía rápida: "first" (tras la bienvenida) | "again"
   const [tourPending, setTourPending] = useState(() => !tourSeen()); // aún sin ver ni saltar
+  const [rating, setRating] = useState(null);          // ponerles nota seguidas: { ids, after }
   const [quickStart, setQuickStart] = useState(false); // primeros pasos: «¿Qué has visto ya?»
   const [newsOpen, setNewsOpen] = useState(false);     // Novedades: estrenos de series y pelis
   const [alertsOn, setAlertsOn] = useState(alertsEnabled); // avisos de capítulos (Android)
@@ -3336,6 +3402,15 @@ export default function App() {
      (temporadas, duración, géneros) de 4 en 4 para no tardar ni saturar TMDB.
      Sin fecha de visionado ni actividad: son vistas de antes, no de hoy — no deben
      inflar la racha, el récord del día ni «vistas este año». */
+  /* ponerles nota seguidas: la lista se fija al abrir (si no, desaparecerían al puntuarlas) */
+  const rateMany = (items, after = null) => setRating({ ids: items.map((i) => i.id), after });
+  const closeRating = () => {
+    const n = rating.ids.filter((id) => libRef.current.find((i) => i.id === id)?.rating).length;
+    setRating(null);
+    if (rating.after) rating.after();
+    else if (n) say(`⭐ ${plural(n, "título", "títulos")} con nota`);
+  };
+
   const addStarter = async (picks, onProgress) => {
     const queue = picks.map((p, i) => ({ ...p, i }));
     const out = [];
@@ -3358,12 +3433,14 @@ export default function App() {
     setLib((L) => [...added.filter((e) => !L.some((i) => sameItem(i, e))), ...L]);
     setQuickStart(false);
     const following = added.filter((i) => i.status === "watching").length;
-    say(
+    const ready = () => say(
       following
         ? `🍿 ¡Listo! ${added.length} en tu videoteca · toca tus series para marcar por dónde vas`
         : `🍿 ¡Listo! ${added.length} títulos en tu videoteca`,
       following ? 4500 : 3000
     );
+    const seen = added.filter((i) => i.status === "watched");
+    if (seen.length) rateMany(seen, ready); else ready();
   };
 
   /* `past`: ya la habías visto (Descubrir) — sin fecha y sin contar como vista hoy */
@@ -3831,11 +3908,11 @@ export default function App() {
         )}
         {tab === "movie" && (
           <LibraryView lib={lib} type="movie" tab={movieTab} onTab={setMovieTab} updates={updates}
-            onOpen={setDetailId} onAdvance={advance} onResume={(it) => setStatus(it, "watching")} />
+            onOpen={setDetailId} onAdvance={advance} onResume={(it) => setStatus(it, "watching")} onRateMany={rateMany} />
         )}
         {tab === "series" && (
           <LibraryView lib={lib} type="series" tab={seriesTab} onTab={setSeriesTab} updates={updates}
-            onOpen={setDetailId} onAdvance={advance} onResume={(it) => setStatus(it, "watching")} />
+            onOpen={setDetailId} onAdvance={advance} onResume={(it) => setStatus(it, "watching")} onRateMany={rateMany} />
         )}
         {tab === "stats" && (
           <StatsView lib={lib} activity={activity} tmdbKey={tmdbKey} onSaveKey={saveKey} onReset={resetData}
@@ -3929,6 +4006,14 @@ export default function App() {
 
       {driveOpen && (
         <DriveRestore current={lib.length} onPick={recoverFromDrive} onClose={() => setDriveOpen(false)} />
+      )}
+
+      {rating && (
+        <RateMany
+          items={rating.ids.map((id) => lib.find((i) => i.id === id)).filter(Boolean)}
+          onRate={(it, n) => patch(it.id, (i) => ({ ...i, rating: n }))}
+          onClose={closeRating}
+        />
       )}
 
       {quickStart && (
