@@ -26,10 +26,10 @@ const RETRY = 3600e3;      // si falló, no insistir antes de una hora
 const LATE = 10 * DAY;     // sin copia desde hace tanto: avisar en Hoy
 const TIMEOUT = 25e3;
 
-/** Apagada hasta que el usuario dé de alta la app en Google Cloud y se pruebe con un
-    Google de verdad (ANDROID.md, «Copia semanal en Google Drive»). Al ponerla en true:
-    recuperar en privacy.html el apartado de Drive (commit dda06ec). */
-const READY = false;
+/** Necesita el alta de la app en Google Cloud (ANDROID.md, «Copia semanal en Google
+    Drive»). En false, la copia no se enseña en ningún sitio. Si se apaga, quitar también
+    el apartado de Drive de privacy.html. */
+const READY = true;
 
 /** Solo en la app de Android que lleva el plugin (no en la web). */
 export const driveSupported = () =>
