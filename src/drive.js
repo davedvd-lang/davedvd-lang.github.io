@@ -84,7 +84,9 @@ async function getToken(interactive) {
 
 async function call(token, url, opts = {}) {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), TIMEOUT);
+  // una videoteca grande son megas: con mala cobertura (25 KB/s) no caben en 25 s
+  const size = opts.body?.length || (/alt=media/.test(url) ? 3e6 : 0);
+  const t = setTimeout(() => ctl.abort(), TIMEOUT + size / 25);
   try {
     let r;
     try {

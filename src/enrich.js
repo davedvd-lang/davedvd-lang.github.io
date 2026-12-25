@@ -238,7 +238,7 @@ export async function fetchExtras(item, apiKey) {
   // (las guardadas antes de que hubiera opiniones, o fechas de capítulos, se vuelven a pedir;
   // las de una serie que sigue en marcha duran un día: el próximo capítulo cambia)
   const fresh = item.type === "series" && !hit?.data.air?.ended ? 864e5 : 7 * 864e5;
-  if (hit && Date.now() - hit.ts < fresh && hit.data.reviews && (item.type !== "series" || hit.data.air)) return hit.data;
+  if (hit && Date.now() - hit.ts < fresh && hit.data.reviews && hit.data.synopsis !== undefined && (item.type !== "series" || hit.data.air)) return hit.data;
   const kind = item.type === "series" ? "tv" : "movie";
   const q = new URLSearchParams({
     api_key: apiKey, language: "es-ES",
@@ -255,7 +255,7 @@ export async function fetchExtras(item, apiKey) {
   const pick = vids.find((v) => v.iso_639_1 === "es" && v.type === "Trailer")
     || vids.find((v) => v.type === "Trailer") || vids[0];
   const reviews = spanishReviews(j.reviews?.results);
-  const data = { providers, cast, director, trailer: pick ? `https://www.youtube.com/watch?v=${pick.key}` : "", reviews };
+  const data = { providers, cast, director, trailer: pick ? `https://www.youtube.com/watch?v=${pick.key}` : "", reviews, synopsis: j.overview || "" };
   // próximo y último capítulo, para enseñarlos en la ficha sin tener que buscarlos
   if (kind === "tv") {
     const ep = (e) => (e?.air_date ? { s: e.season_number, e: e.episode_number, air: e.air_date } : null);

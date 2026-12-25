@@ -173,14 +173,43 @@ const SORTS = {
 
 const ACT_KEY = "butaca:activity:v1";
 
+/* Sitio para guardar. localStorage admite unos 5,2 millones de caracteres y no crece: la
+   mayor videoteca real que hemos visto (unos 6.000 títulos, 25 dic 2026) ya iba por el 77 %, y al llenarse la
+   app dejaba de guardar SIN DECIRLO. Ahora se guarda más ligera (`lean`) y, si aun así
+   se acerca al tope o no cabe, se avisa en todas las pantallas. */
+const NEARLY_FULL = 4.5e6; // caracteres de la videoteca
+let room = "ok"; // "ok" | "near" | "full"
+const roomListeners = new Set();
+function setRoom(next) {
+  if (next === room) return;
+  room = next;
+  roomListeners.forEach((fn) => fn(next));
+}
+
 /** Guarda lo que importa (videoteca, racha). Si localStorage está lleno, tira las
     cachés —prescindibles— y lo intenta otra vez: tus datos primero. */
 function saveImportant(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); }
+  const text = JSON.stringify(value);
+  const near = () => { if (key === LIB_KEY) setRoom(text.length > NEARLY_FULL ? "near" : "ok"); };
+  try { localStorage.setItem(key, text); near(); }
   catch {
     freeCacheSpace();
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* lleno de verdad */ }
+    try { localStorage.setItem(key, text); near(); } catch { setRoom("full"); }
   }
+}
+
+/** El cartel de los títulos sin color propio (casi todos): no hace falta guardarlo. */
+const plainPoster = (type) => ({ from: "#3b4863", to: "#0b0e16", emoji: type === "series" ? "📺" : "🎬" });
+
+/** Un título tal como se guarda: sin lo que se puede volver a tener. De lo que no te
+    interesa (en una videoteca de Descubrir, la inmensa mayoría) no se guarda la sinopsis:
+    si abres su ficha se pide otra vez (extras.synopsis). */
+function lean(i) {
+  const { poster, synopsis, ...rest } = i;
+  const plain = plainPoster(i.type);
+  if (poster && (poster.from !== plain.from || poster.to !== plain.to || poster.emoji !== plain.emoji)) rest.poster = poster;
+  if (synopsis && !(i.status === "skipped" && i.tmdbId)) rest.synopsis = synopsis;
+  return rest;
 }
 
 export function loadActivity() {
@@ -1162,6 +1191,21 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
   );
 }
 
+/** Listas largas por tramos: pinta 60 y añade más al acercarse al final. Con 3.500
+    «No me interesa», abrir la pestaña congelaba el móvil varios segundos. */
+function useChunks(total, key, step = 60) {
+  const [st, setSt] = useState({ key, n: step });
+  const n = st.key === key ? st.n : step; // otra pestaña, orden o filtro: desde el principio
+  const end = useRef(null);
+  useEffect(() => {
+    if (n >= total || !end.current) return undefined;
+    const io = new IntersectionObserver((e) => e.some((x) => x.isIntersecting) && setSt({ key, n: n + step }), { rootMargin: "1200px" });
+    io.observe(end.current);
+    return () => io.disconnect();
+  }, [n, total, key, step]);
+  return [n, n < total ? <div ref={end} className="h-10" aria-hidden data-testid="more" /> : null];
+}
+
 /* ---------- ponerles nota seguidas ----------
    En los primeros pasos se marcan de golpe 10 o 20 vistas, y para puntuarlas había que
    abrirlas de una en una (lo vio el usuario). Sale al terminar de marcar, y desde
@@ -1169,6 +1213,7 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
 function RateMany({ items, onRate, onClose }) {
   useBackLayer(true, onClose);
   const done = items.filter((i) => i.rating).length;
+  const [limit, more] = useChunks(items.length, "nota", 40);
   return (
     <div className="fixed inset-0 z-[60] flex flex-col bg-ink" role="dialog" aria-modal="true" aria-label="Poner nota">
       <header className="mx-auto w-full max-w-md px-5 pt-[max(env(safe-area-inset-top),20px)]">
@@ -1183,7 +1228,7 @@ function RateMany({ items, onRate, onClose }) {
         </p>
       </header>
       <div className="mx-auto mt-4 min-h-0 w-full max-w-md flex-1 space-y-2 overflow-y-auto px-5 pb-4">
-        {items.map((it) => (
+        {items.slice(0, limit).map((it) => (
           <div key={it.id} className="flex items-center gap-3 rounded-2xl bg-panel p-2.5 ring-1 ring-line">
             <Poster item={it} className="h-20 w-14 shrink-0 rounded-xl" emojiClass="text-2xl" />
             <div className="min-w-0 flex-1">
@@ -1205,6 +1250,7 @@ function RateMany({ items, onRate, onClose }) {
             </div>
           </div>
         ))}
+        {more}
       </div>
       <div className="border-t border-line bg-ink/95">
         <div className="mx-auto w-full max-w-md px-5 pb-[max(env(safe-area-inset-bottom),14px)] pt-3">
@@ -1243,7 +1289,11 @@ function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResu
   const split = tab === "watched" && sortKey === "added";
   const recent = split ? shown.filter(seenAt).sort((a, b) => seenAt(b) - seenAt(a)) : shown;
   const before = split ? shown.filter((i) => !seenAt(i)) : [];
-  const groups = [{ list: recent }, { title: recent.length ? "De antes" : "", list: before }].filter((g) => g.list.length);
+  const [limit, more] = useChunks(shown.length, `${type}|${tab}|${sortKey}|${genreF}|${starF}`);
+  const groups = [
+    { list: recent.slice(0, limit) },
+    { title: recent.length ? "De antes" : "", total: before.length, list: before.slice(0, Math.max(0, limit - recent.length)) },
+  ].filter((g) => g.list.length);
 
   return (
     <div className="px-5 pb-6 pt-[max(env(safe-area-inset-top),24px)]">
@@ -1342,7 +1392,7 @@ function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResu
         {g.title && (
           <div className="mt-7 flex items-baseline justify-between">
             <h2 className="text-base font-bold text-snow">{g.title}</h2>
-            <span className="text-[11px] text-fog/60">ya las habías visto · {g.list.length}</span>
+            <span className="text-[11px] text-fog/60">ya las habías visto · {g.total}</span>
           </div>
         )}
         <div className="mt-4 grid grid-cols-3 gap-3">
@@ -1416,6 +1466,7 @@ function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResu
         </section>
         ))
       )}
+      {more}
     </div>
   );
 }
@@ -1608,8 +1659,8 @@ function DetailSheet({ item, preview = false, alerts, extras, update, onApplyUpd
 
           {isSeries && extras?.air && <EpisodeNews air={extras.air} />}
 
-          {item.synopsis && (
-            <p className="text-sm leading-relaxed text-fog">{item.synopsis}</p>
+          {(item.synopsis || extras?.synopsis) && (
+            <p className="text-sm leading-relaxed text-fog">{item.synopsis || extras.synopsis}</p>
           )}
 
           {(extras?.director || extras?.cast?.length > 0) && (
@@ -3090,7 +3141,7 @@ function loadLibrary() {
     const saved = JSON.parse(localStorage.getItem(LIB_KEY));
     if (Array.isArray(saved) && saved.length) {
       nextId = Math.max(nextId, ...saved.map((i) => i.id)) + 1;
-      return saved.map((i) => (i.genre ? { ...i, genre: genreES(i.genre) } : i));
+      return saved.map((i) => ({ ...i, poster: i.poster || plainPoster(i.type), genre: i.genre ? genreES(i.genre) : i.genre }));
     }
   } catch { /* datos corruptos: arrancamos de cero */ }
   // videoteca nueva = vacía (los datos de ejemplo confundían: parecían tuyos).
@@ -3191,12 +3242,12 @@ export default function App() {
 
   // La biblioteca vive solo en tu dispositivo
   useEffect(() => {
-    saveImportant(LIB_KEY, lib);
+    saveImportant(LIB_KEY, lib.map(lean));
   }, [lib]);
 
   // Espejo para la copia de Google de Android (ver backup.js): vuelve al configurar un
   // móvil nuevo desde la copia del anterior, no en un dispositivo que ya estaba en uso.
-  useEffect(() => { scheduleMirror({ library: lib, activity }); }, [lib, activity]);
+  useEffect(() => { scheduleMirror({ library: lib.map(lean), activity }); }, [lib, activity]);
 
   // Carátulas reales para lo que aún no tenga (TVmaze / iTunes / TMDB)
   const missing = lib.filter((i) => !i.img && !(posterKey(i) in posters)).map(posterKey).join("|");
@@ -3218,6 +3269,15 @@ export default function App() {
       .catch(() => { /* sin red: la ficha funciona igual */ });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail, preview, tmdbKey]);
+  // lo que era «No me interesa» se guardó sin sinopsis: si vuelve a interesarte, la recupera
+  useEffect(() => {
+    const got = detail && !detail.synopsis && detail.status !== "skipped" && extras[`${detail.type}:${detail.tmdbId}`]?.synopsis;
+    if (got) setLib((L) => L.map((i) => (i.id === detail.id ? { ...i, synopsis: got } : i)));
+  }, [detail, extras]);
+
+  // ¿queda sitio para guardar?
+  const [space, setSpace] = useState(room);
+  useEffect(() => { setSpace(room); roomListeners.add(setSpace); return () => { roomListeners.delete(setSpace); }; }, []);
 
   const say = (msg, ms = 2200) => {
     clearTimeout(toastTimer.current);
@@ -3776,12 +3836,12 @@ export default function App() {
   const snapshot = () => {
     let recaps = {};
     try { recaps = JSON.parse(localStorage.getItem(RECAP_KEY)) || {}; } catch { /* nada */ }
-    return { library: libRef.current, activity: activityRef.current, recap: recaps };
+    return { library: libRef.current.map(lean), activity: activityRef.current, recap: recaps };
   };
 
   const exportData = async () => {
     const payload = { app: "butaca", version: 1, exportedAt: new Date().toISOString(), ...snapshot() };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
     const name = `butaca-${new Date().toISOString().slice(0, 10)}.json`;
     try {
       // En la app de Android la descarga del navegador no funciona: saveBlob abre el
@@ -3809,7 +3869,7 @@ export default function App() {
       ...i,
       genre: i.genre ? genreES(i.genre) : i.genre,
       id: idx + 1,
-      poster: i.poster || { from: "#3b4863", to: "#0b0e16", emoji: i.type === "series" ? "📺" : "🎬" },
+      poster: i.poster || plainPoster(i.type),
       seasons: i.type === "series"
         ? (Array.isArray(i.seasons) && i.seasons.length ? i.seasons : [{ eps: 8, watched: 0 }])
         : undefined,
@@ -3891,6 +3951,21 @@ export default function App() {
       {/* lo que sube al desplazar no se mezcla con la hora y la batería del móvil */}
       <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 z-20 h-[env(safe-area-inset-top)] bg-ink" data-testid="status-strip" />
       <main className="flex-1">
+        {space !== "ok" && (
+          <div role="alert" className="px-5 pt-[max(env(safe-area-inset-top),16px)]">
+            <div className="rounded-3xl bg-red-400/10 p-4 ring-1 ring-red-300/40">
+              <p className="text-sm font-bold text-snow">
+                {space === "full" ? "⚠️ No queda sitio: lo último no se está guardando" : "⚠️ A Butaca le queda poco sitio"}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-fog">
+                {space === "full"
+                  ? "No cierres la app sin guardar una copia. Luego, borra títulos que no te interesen para hacer hueco."
+                  : "Tienes una videoteca enorme. Guarda una copia por si acaso y escribe a Butaca para que lo ampliemos."}
+              </p>
+              <button onClick={exportData} className="mt-3 rounded-full bg-brass px-4 py-2 text-xs font-bold text-ink transition-transform active:scale-95">Guardar una copia</button>
+            </div>
+          </div>
+        )}
         {tab === "home" && (
           <HomeView lib={lib} streak={streakOf(activity)}
             pausedNews={lib.filter((i) => i.status === "paused" && updates[posterKey(i)]).length}
