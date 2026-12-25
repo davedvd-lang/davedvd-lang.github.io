@@ -105,7 +105,6 @@ ok("   y luego el buscador, sin «atrás» de sobra", (await buscador()) === 0 &
 // ─── 4. pestañas: desde Pelis, «atrás» vuelve a Hoy ───
 await page.getByRole("navigation").getByRole("button", { name: "Pelis" }).click();
 await page.waitForTimeout(300);
-await page.getByText("Dune: Parte Dos").first().click().catch(() => {});
 await page.getByRole("button", { name: /^Por ver/ }).first().click();
 await page.waitForTimeout(300);
 await page.getByText("Dune: Parte Dos").first().click();

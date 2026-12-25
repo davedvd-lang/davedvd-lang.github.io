@@ -3166,7 +3166,16 @@ export default function App() {
   const [tab, setTab] = useState("home");
   // «atrás» desde Pelis/Series/Stats vuelve a «Hoy»; desde «Hoy», fuera de la app
   useBackLayer(tab !== "home", () => setTab("home"));
-  const [movieTab, setMovieTab] = useState("watching");
+  // Pelis abre en «Por ver»: una peli se ve de una sentada y «Viendo» casi siempre está
+  // vacía (lo vio el usuario). Se decide al entrar; luego, la última que miraste.
+  const [movieTab, setMovieTab] = useState(null);
+  const goTab = (t) => {
+    if (t === "movie" && !movieTab) {
+      const has = (st) => lib.some((i) => i.type === "movie" && i.status === st);
+      setMovieTab(!has("watchlist") && has("watched") ? "watched" : "watchlist");
+    }
+    setTab(t);
+  };
   const [seriesTab, setSeriesTab] = useState("watching");
   const [detailId, setDetailId] = useState(null);
   const [preview, setPreview] = useState(null); // ficha de un título aún fuera de la videoteca
@@ -3993,7 +4002,7 @@ export default function App() {
             tour={tourPending && !welcome ? { open: () => setTour("again"), dismiss: () => { markTourSeen(); setTourPending(false); say("Cuando quieras, la tienes en Stats"); } } : null} />
         )}
         {tab === "movie" && (
-          <LibraryView lib={lib} type="movie" tab={movieTab} onTab={setMovieTab} updates={updates}
+          <LibraryView lib={lib} type="movie" tab={movieTab || "watchlist"} onTab={setMovieTab} updates={updates}
             onOpen={setDetailId} onAdvance={advance} onResume={(it) => setStatus(it, "watching")} onRateMany={rateMany} />
         )}
         {tab === "series" && (
@@ -4007,7 +4016,7 @@ export default function App() {
         )}
       </main>
 
-      <TabBar tab={tab} onTab={setTab} onAdd={() => setAddOpen(true)} />
+      <TabBar tab={tab} onTab={goTab} onAdd={() => setAddOpen(true)} />
 
       {addOpen && (
         <AddSheet lib={lib} tmdbKey={tmdbKey} onClose={() => setAddOpen(false)}
