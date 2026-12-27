@@ -12,7 +12,7 @@
   animation: fadein .25s ease-out;
 }
 .vc-shop { height: 100%; overflow-y: auto; overscroll-behavior: contain; padding-bottom: max(env(safe-area-inset-bottom), 1.5rem); }
-.vc-front-door { padding: max(env(safe-area-inset-top), 1.5rem) max(1.25rem, calc((100vw - 74rem) / 2)) 0; }
+.vc-front-door { padding: max(env(safe-area-inset-top) + .5rem, 1.5rem) max(1.25rem, calc((100vw - 74rem) / 2)) 0; }
 
 .vc-neon {
   font: 400 3.9rem/1 "Neon", cursive; color: #fff0f4; padding: .1em .12em .05em 0; margin-left: -.03em;
@@ -102,13 +102,13 @@
   position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; background: #0c0a10;
   animation: fadein .22s ease-out; user-select: none; -webkit-user-select: none;
   /* alto que queda para la caja, y tope por ancho */
-  --w: min(74vw, calc((100dvh - 24.5rem) / 1.5), 25rem); --d: calc(var(--w) * .105);
+  --w: min(74vw, calc((100dvh - 24.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)) / 1.5), 25rem); --d: calc(var(--w) * .105);
 }
 .vc-glow { position: absolute; inset: -20%; background-size: cover; background-position: 50% 30%; filter: blur(46px) saturate(1.5); opacity: .42; animation: vc-glow .7s ease-out; }
 @keyframes vc-glow { from { opacity: 0; } }
 .vc-hand::before { content: ""; position: absolute; inset: 0; z-index: 1; background: radial-gradient(75% 55% at 50% 38%, transparent, rgba(6, 5, 9, .82)); }
 .vc-hand > :not(.vc-glow) { position: relative; z-index: 2; }
-.vc-hand-top { display: flex; align-items: center; justify-content: space-between; padding: max(env(safe-area-inset-top), .9rem) 1rem 0; }
+.vc-hand-top { display: flex; align-items: center; justify-content: space-between; padding: max(env(safe-area-inset-top) + .4rem, 1.25rem) 1rem 0; }
 .vc-tool { display: flex; height: 3.25rem; width: 3.25rem; flex: none; align-items: center; justify-content: center; border-radius: 99px; background: rgba(0, 0, 0, .42); color: var(--color-snow); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); transition: transform .15s; }
 .vc-tool:active { transform: scale(.9); }
 
@@ -145,10 +145,10 @@
 .vc-back dl div { display: flex; gap: .5rem; }
 .vc-back dt { flex: none; width: 3.1rem; color: rgba(255, 255, 255, .66); }
 .vc-back dd { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.vc-back-foot { flex: none; display: flex; align-items: flex-end; justify-content: space-between; }
-.vc-bars { display: flex; height: 1.9rem; padding: .25rem .4rem; background: #f5f2ea; }
-.vc-bars i { background: #111; }
-.vc-rewind { rotate: -4deg; padding: .2rem .5rem; border-radius: 2px; background: #ffdf2e; color: #1d130b; font: 600 .8rem/1.05 "Rotulo", sans-serif; }
+.vc-back-foot { flex: none; display: flex; align-items: flex-end; justify-content: space-between; gap: .5rem; }
+.vc-bars { display: flex; min-width: 0; overflow: hidden; height: 1.9rem; padding: .25rem .4rem; background: #f5f2ea; }
+.vc-bars i { flex: none; background: #111; }
+.vc-rewind { flex: none; white-space: nowrap; rotate: -4deg; padding: .2rem .5rem; border-radius: 2px; background: #ffdf2e; color: #1d130b; font: 600 .8rem/1.05 "Rotulo", sans-serif; }
 
 .vc-below { flex: none; padding-bottom: 1.1rem; text-align: center; }
 .vc-name { display: flex; min-height: 5.6rem; flex-direction: column; justify-content: center; padding: 0 1.5rem .8rem; animation: vc-name .22s ease-out; }
@@ -173,7 +173,8 @@
 /* móvil bajito: sin lomos, para que la caja quepa y se lea por detrás */
 @media (max-height: 699px) {
   .vc-spines { display: none; }
-  .vc-hand { --w: min(74vw, calc((100dvh - 16.5rem) / 1.5), 25rem); }
+  .vc-hand { --w: min(74vw, calc((100dvh - 16.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)) / 1.5), 25rem); }
+  .vc-below { padding-bottom: max(env(safe-area-inset-bottom) + .5rem, 1.1rem); }
 }
 /* móvil tumbado: la caja a la izquierda y lo demás al lado */
 @media (max-height: 479px) and (orientation: landscape) {

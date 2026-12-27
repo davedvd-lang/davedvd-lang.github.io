@@ -100,8 +100,8 @@ también el proyecto Android) → `node tests/smoke8.mjs` → commit + push a `m
 3. **Play Store**: keystore + AAB firmado + ficha (política de privacidad análoga a la de
    Tally; declarar las peticiones de red a TMDB/TVmaze/iTunes). Pasos en `ANDROID.md`.
 4. **Limpieza opcional**: borrar la rama `claude/media-tracker-app-design-9m1p6o` del repo `tally`.
-5. **1.17, lista en la rama y sin publicar** (2026-12-27): Pelis en «Por ver», Descubrir y ficha
-   legibles, Videoclub y Hoy recolocada. Se publica solo cuando el usuario lo diga.
+5. **1.17, publicada en `main`** (2026-12-27, con el sí del usuario): Pelis en «Por ver», Descubrir
+   y ficha legibles, Videoclub y Hoy recolocada. El AAB lo sube el usuario a Play Console.
    **Para después**: renombrar «Estrenos de esta semana» en Novedades (cuenta también los 7 días
    anteriores); guardar sin el tope de 5 MB (IndexedDB); reto del año (en Stats); ranking para
    compartir; importar de Letterboxd, TV Time…; «Mis plataformas», si el usuario la quiere.
