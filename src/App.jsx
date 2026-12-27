@@ -17,6 +17,7 @@ import { isNative, saveBlob } from "./native.js";
 import { useBackLayer } from "./back.js";
 import { alertScope, alertsEnabled, alertsSupported, alertWorthy, cancelSeriesAlerts, disableAlerts, enableAlerts, onAlertTap, syncAlerts } from "./alerts.js";
 import { disableDrive, driveLate, driveState, driveSupported, enableDrive, keepSaving, listDriveCopies, onDriveState, readDriveCopy, saveIfDue, saveToDrive } from "./drive.js";
+import Videoclub from "./videoclub.jsx";
 import { backupEnabled, mirrorStatus, onMirrorStatus, scheduleMirror, takeRestoredCount } from "./backup.js";
 
 /** Versión de la app (de android/app/build.gradle, ver build.mjs): Stats la enseña
@@ -1005,7 +1006,22 @@ function TonightRow({ item, onStart, onOpen }) {
   );
 }
 
-function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, onPaused, onSurprise, onDiscover, onQuickStart, onNews, recap, drive, tour }) {
+/** La puerta del Videoclub: el rótulo de neón. */
+function ClubDoor({ onOpen, className = "" }) {
+  return (
+    <button onClick={onOpen} aria-label="Abrir Videoclub"
+      className={`flex items-center justify-between rounded-3xl bg-[radial-gradient(120%_160%_at_0%_0%,rgba(255,45,107,.3),rgba(255,45,107,.05)_60%)] p-4 ring-1 ring-[#ff5c8d]/30 transition-transform active:scale-[.98] ${className}`}
+    >
+      <span className="text-left">
+        <span className="vc-neon block !text-[27px]" aria-hidden>Videoclub</span>
+        <span className="mt-0.5 block text-xs text-fog">tus pelis y series, en la estantería</span>
+      </span>
+      <ChevronRight size={18} className="shrink-0 text-[#ff8fb0]" />
+    </button>
+  );
+}
+
+function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, onPaused, onSurprise, onDiscover, onQuickStart, onNews, onClub, recap, drive, tour }) {
   const watching = lib.filter((i) => i.status === "watching");
   const watchlist = lib.filter((i) => i.status === "watchlist");
   // «Para esta noche»: lo que ya se puede ver (si todo está por estrenar, eso con su fecha)
@@ -1152,6 +1168,7 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
             <ChevronRight size={18} className="shrink-0 text-mint" />
           </button>
         )}
+        {onClub && <ClubDoor onOpen={onClub} className="mt-2.5 w-full tab:col-span-2 tab:mt-0" />}
       </section>
 
       <section className="px-5">
@@ -1270,7 +1287,7 @@ function RateMany({ items, onRate, onClose }) {
 
 /* ---------- pantalla: biblioteca (Pelis / Series) ---------- */
 
-function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResume, onRateMany }) {
+function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResume, onRateMany, onClub }) {
   const [sort, setSort] = useState("added");
   const [genreF, setGenreF] = useState("all");
   const [starF, setStarF] = useState("all"); // "all" | 1–5 | "none"
@@ -1302,10 +1319,18 @@ function LibraryView({ lib, type, tab, updates, onTab, onOpen, onAdvance, onResu
 
   return (
     <div className="px-5 pb-6 pt-[max(env(safe-area-inset-top),24px)]">
-      <h1 className="flex items-center gap-2.5 text-[26px] font-extrabold tracking-tight text-snow">
-        {isSeries ? <Tv className="text-brass" size={24} /> : <Clapperboard className="text-brass" size={24} />}
-        {isSeries ? "Series" : "Películas"}
-      </h1>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="flex items-center gap-2.5 text-[26px] font-extrabold tracking-tight text-snow">
+          {isSeries ? <Tv className="text-brass" size={24} /> : <Clapperboard className="text-brass" size={24} />}
+          {isSeries ? "Series" : "Películas"}
+        </h1>
+        {items.length > 0 && (
+          <button onClick={onClub} aria-label="Verlas en el Videoclub"
+            className="flex h-11 items-center rounded-full bg-[#ff2d6b]/12 px-4 ring-1 ring-[#ff5c8d]/30 transition-transform active:scale-95">
+            <span className="vc-neon !text-[21px]" aria-hidden>Videoclub</span>
+          </button>
+        )}
+      </div>
 
       <div className="-mx-5 mt-4 flex gap-2 overflow-x-auto px-5 no-scrollbar">
         {STATUSES_FOR[type].map((s) => (
@@ -3205,6 +3230,7 @@ export default function App() {
   const [tourPending, setTourPending] = useState(() => !tourSeen()); // aún sin ver ni saltar
   const [rating, setRating] = useState(null);          // ponerles nota seguidas: { ids, after }
   const [quickStart, setQuickStart] = useState(false); // primeros pasos: «¿Qué has visto ya?»
+  const [club, setClub] = useState(null);              // Videoclub: { start: "movie" | "series" | null }
   const [newsOpen, setNewsOpen] = useState(false);     // Novedades: estrenos de series y pelis
   const [alertsOn, setAlertsOn] = useState(alertsEnabled); // avisos de capítulos (Android)
   const [reviewOpen, setReviewOpen] = useState(false); // repaso de vistas dudosas
@@ -3289,16 +3315,26 @@ export default function App() {
   const detail = useMemo(() => lib.find((i) => i.id === detailId) || null, [lib, detailId]);
 
   // al abrir una ficha (real o preview): plataformas, reparto, dirección y tráiler
-  useEffect(() => {
-    const it = preview || detail;
+  const needExtras = (it) => {
     if (!it?.tmdbId || !tmdbKey) return;
     const k = `${it.type}:${it.tmdbId}`;
     if (k in extras) return;
     fetchExtras(it, tmdbKey)
       .then((data) => data && setExtras((p) => ({ ...p, [k]: data })))
       .catch(() => { /* sin red: la ficha funciona igual */ });
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => needExtras(preview || detail), [detail, preview, tmdbKey]);
+  // lo que el Videoclub necesita saber de cada título (y al dar la vuelta a la caja, `peek`)
+  const today = dayFromToday(0);
+  const clubKit = useMemo(() => ({
+    today, notOut: notOutYet, seenAt, length: lengthLabel,
+    cover: (i) => i.img || posters[posterKey(i)] || null,
+    fresh: (i) => (i.released || "") > dayFromToday(-60) && !notOutYet(i),
+    info: (i) => extras[`${i.type}:${i.tmdbId}`],
+    peek: needExtras,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail, preview, tmdbKey]);
+  }), [posters, extras, tmdbKey, today]);
   // lo que era «No me interesa» se guardó sin sinopsis: si vuelve a interesarte, la recupera
   useEffect(() => {
     const got = detail && !detail.synopsis && detail.status !== "skipped" && extras[`${detail.type}:${detail.tmdbId}`]?.synopsis;
@@ -4008,6 +4044,7 @@ export default function App() {
             onSurprise={surprise} onDiscover={openDiscover}
             onQuickStart={tmdbKey ? () => setQuickStart(true) : null}
             onNews={tmdbKey ? () => setNewsOpen(true) : null}
+            onClub={lib.some((i) => i.status === "watchlist" || i.status === "watched") ? () => setClub({ start: null }) : null}
             // en Hoy, solo en fechas y hasta que lo hayas visto entero; luego queda en Stats
             recap={recapSeason() && !recapOpen && !loadRecap(recap.year).seen ? recapCard : null}
             drive={drive}
@@ -4015,11 +4052,11 @@ export default function App() {
         )}
         {tab === "movie" && (
           <LibraryView lib={lib} type="movie" tab={movieTab || "watchlist"} onTab={setMovieTab} updates={updates}
-            onOpen={setDetailId} onAdvance={advance} onResume={(it) => setStatus(it, "watching")} onRateMany={rateMany} />
+            onOpen={setDetailId} onAdvance={advance} onResume={(it) => setStatus(it, "watching")} onRateMany={rateMany} onClub={() => setClub({ start: tab })} />
         )}
         {tab === "series" && (
           <LibraryView lib={lib} type="series" tab={seriesTab} onTab={setSeriesTab} updates={updates}
-            onOpen={setDetailId} onAdvance={advance} onResume={(it) => setStatus(it, "watching")} onRateMany={rateMany} />
+            onOpen={setDetailId} onAdvance={advance} onResume={(it) => setStatus(it, "watching")} onRateMany={rateMany} onClub={() => setClub({ start: tab })} />
         )}
         {tab === "stats" && (
           <StatsView lib={lib} activity={activity} tmdbKey={tmdbKey} onSaveKey={saveKey} onReset={resetData}
@@ -4051,6 +4088,13 @@ export default function App() {
       )}
       {reviewOpen && (
         <SeenReview lib={lib} onClose={() => setReviewOpen(false)} onSave={saveReview} />
+      )}
+      {club && (
+        <Videoclub lib={lib} start={club.start} kit={clubKit}
+          onTake={(it) => { setStatus(it, "watching"); say(`📼 Te la llevas: «${it.title}»`); }}
+          onSheet={(it) => setDetailId(it.id)}
+          onAdd={() => { setClub(null); setAddOpen(true); }}
+          onClose={() => setClub(null)} />
       )}
       {newsOpen && (
         <NewsView lib={lib} tmdbKey={tmdbKey} alerts={alerts} onOpen={openFromSearch} onClose={() => setNewsOpen(false)} />

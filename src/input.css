@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "./fonts.css";
+@import "./videoclub.css";
 @source "./";
 
 /* Tablet: ancho de sobra Y alto suficiente (un móvil tumbado sigue siendo un móvil). Todo lo

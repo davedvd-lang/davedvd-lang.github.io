@@ -110,6 +110,13 @@ encuentra la acción de un vistazo y la pantalla nunca satura.
 - `active:scale-90/95` en todo lo pulsable: feedback táctil universal.
 - Todo respeta `prefers-reduced-motion`.
 
+### Videoclub
+La única pantalla que se sale de la paleta, a propósito: es «entrar en otro sitio». Neón rosa
+`#ff2d6b`, baldas de madera, rótulos de cartón (amarillo = estanterías de siempre, crema =
+géneros, azul = aún no han salido). El ámbar sigue siendo solo para la acción: «Me la llevo».
+Cajas de plástico negro con frente, lomo y dorso de verdad (CSS 3D). El dorso va a escala 1 y
+el frente a 0,92 para que la letra pequeña se lea nítida.
+
 ### Layout del Dashboard («Hoy»)
 1. **Cabecera**: saludo según la hora + chips de racha (en curso / pendientes / horas).
 2. **Sigues viendo**: carrusel horizontal con *snap*; cada tarjeta = póster, progreso y el
@@ -142,6 +149,7 @@ butaca/
 │   ├── data.js     ← biblioteca semilla + catálogo offline, con sinopsis en español
 │   ├── enrich.js   ← carátulas reales (TVmaze/iTunes sin clave) y búsqueda online TMDB
 │   ├── main.jsx    ← montaje
+│   ├── videoclub.jsx · .css ← el Videoclub · fonts.css ← sus letras, incrustadas
 │   └── input.css   ← tema Tailwind v4 (@theme) + microinteracciones
 ├── build.mjs       ← esbuild + Tailwind CLI → un solo HTML sin dependencias de red
 ├── pwa/            ← manifest, service worker e iconos (fuente); build.mjs los copia a la raíz
