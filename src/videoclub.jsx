@@ -99,6 +99,28 @@ function smudge(canvas, item, img, dim = 0) {
   return canvas;
 }
 
+/** El fondo de la caja en la mano, ya con su penumbra: una sola capa en vez de tres. */
+function backdrop(item, img) {
+  const blank = () => Object.assign(document.createElement("canvas"), { width: 40, height: 80 });
+  const canvas = blank();
+  const c = canvas.getContext("2d");
+  if (!c) return canvas;
+  const { width: w, height: h } = canvas;
+  c.fillStyle = "#0c0a10";
+  c.fillRect(0, 0, w, h);
+  c.globalAlpha = 0.42;
+  c.drawImage(smudge(blank(), item, img), 0, 0);
+  c.globalAlpha = 1;
+  c.translate(w * 0.5, h * 0.38);
+  c.scale(w * 0.75, h * 0.55);
+  const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+  g.addColorStop(0, "rgba(6,5,9,0)");
+  g.addColorStop(1, "rgba(6,5,9,.82)");
+  c.fillStyle = g;
+  c.fillRect(-2, -2, 4, 4);
+  return canvas;
+}
+
 function Cover({ item, src, sharp, near }) {
   const [bad, setBad] = useState("");
   const [from, to] = tint(item);
@@ -513,9 +535,9 @@ function Glow({ item, src }) {
     let gone = false;
     const show = (img) => {
       if (gone || !box.current) return;
-      const canvas = Object.assign(document.createElement("canvas"), { width: 40, height: 80 });
+      const canvas = backdrop(item, img);
       const older = [...box.current.children];
-      box.current.append(smudge(canvas, item, img));
+      box.current.append(canvas);
       const clean = () => older.forEach((c) => c.remove());
       if (calm()) clean();
       else canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, easing: "ease-out" }).onfinish = clean;

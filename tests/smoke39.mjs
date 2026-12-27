@@ -72,9 +72,9 @@ const estados = (page) => page.evaluate(() => Object.fromEntries(JSON.parse(loca
   ok("   el orden no baila: el mismo día, el mismo", (await cajas(page, "Comedia")).join() === antes.join());
   await page.screenshot({ path: "shot39-tienda.png" });
 
+  const orden = await cajas(page, "Todas, de la A a la Z");
   await estante(page, "Todas, de la A a la Z").locator(".vc-box").nth(1).click();
   await page.waitForTimeout(700);
-  const orden = await cajas(page, "Todas, de la A a la Z");
   ok("2. al coger una, abajo pone cuál es", await nombre(page) === orden[1] && await page.getByText(`2 de ${orden.length}`).isVisible());
   await arrastrar(page, ".vc-stage", -150);
   ok("   al pasar a la siguiente, cambia el nombre", await nombre(page) === orden[2]);
@@ -91,6 +91,17 @@ const estados = (page) => page.evaluate(() => Object.fromEntries(JSON.parse(loca
   for (const t of ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft", "ArrowLeft", "ArrowLeft"]) { await page.keyboard.press(t); await page.waitForTimeout(700); }
   const tapado = await page.evaluate(() => { const l = window.tapado; window.tapado = null; return l; });
   ok("   el fondo no parpadea en negro al pasar", tapado.length > 60 && Math.min(...tapado) === 1 && await nombre(page) === orden[0]);
+  // y sin gastar memoria de imagen: si el móvil se queda corto, faltan trozos de carátula (también lo vio él)
+  const cdp = await page.context().newCDPSession(page);
+  let capas = [];
+  cdp.on("LayerTree.layerTreeDidChange", (e) => { if (e.layers) capas = e.layers; });
+  await cdp.send("DOM.enable"); await cdp.send("LayerTree.enable");
+  await page.keyboard.press("ArrowRight"); await page.waitForTimeout(700);
+  await page.keyboard.press("ArrowLeft"); await page.waitForTimeout(1100);
+  const pantallas = capas.filter((l) => l.drawsContent).reduce((n, l) => n + l.width * l.height, 0) / (393 * 873);
+  await cdp.detach();
+  ok(`   con la caja en la mano, pocas capas (${pantallas.toFixed(1)} pantallas) y la tienda sin dibujar`,
+    pantallas > 1 && pantallas < 13 && await page.locator(".vc-shop").evaluate((e) => getComputedStyle(e).visibility) === "hidden");
   await page.keyboard.press("ArrowRight"); await page.waitForTimeout(500);
   ok("   con teclado, las flechas", await nombre(page) === orden[1]);
 

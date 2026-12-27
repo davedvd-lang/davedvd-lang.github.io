@@ -11,6 +11,9 @@
     #17131c;
   animation: fadein .25s ease-out;
 }
+/* con una caja en la mano la tienda no se ve: que tampoco ocupe memoria (si el móvil se queda
+   corto, faltan trozos de carátula). Espera a que la caja haya llegado. */
+.vc-shop[inert] { visibility: hidden; transition: visibility 0s .5s; }
 .vc-shop { height: 100%; overflow-y: auto; overscroll-behavior: contain; padding-bottom: max(env(safe-area-inset-bottom), 1.5rem); }
 .vc-front-door { padding: max(env(safe-area-inset-top) + .5rem, 1.5rem) max(1.25rem, calc((100vw - 74rem) / 2)) 0; }
 
@@ -54,15 +57,18 @@
 
 .vc-cover { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; display: block; container-type: inline-size; }
 .vc-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-/* el estuche: canto de plástico negro alrededor, lomo a la izquierda y el brillo de la funda */
+/* el estuche: el brillo de la funda, el canto de plástico negro alrededor y la bisagra a la izquierda.
+   Todo en una pieza: en dos, cada caja que tienes en la mano gastaba una capa más */
 .vc-cover::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; border: solid #131217; border-width: 2.6cqw 2.2cqw 2.6cqw 4.6cqw;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16), inset 1px 0 2px rgba(0, 0, 0, .6);
-  background: linear-gradient(112deg, rgba(255, 255, 255, .26) 0, rgba(255, 255, 255, .07) 27%, transparent 27.5% 62%, rgba(255, 255, 255, .07) 62.5% 71%, transparent 71.5%);
-}
-.vc-cover::before {
-  content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; pointer-events: none;
-  background: linear-gradient(90deg, rgba(255, 255, 255, .2), rgba(255, 255, 255, .34) 1.2cqw, rgba(255, 255, 255, .04) 2.4cqw, transparent 4cqw);
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  --k: #131217;
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, .2), rgba(255, 255, 255, .34) 1.2cqw, rgba(255, 255, 255, .04) 2.4cqw, transparent 4cqw),
+    linear-gradient(var(--k), var(--k)) 0 0 / 4.6cqw 100% no-repeat,
+    linear-gradient(var(--k), var(--k)) 100% 0 / 2.2cqw 100% no-repeat,
+    linear-gradient(var(--k), var(--k)) 0 0 / 100% 2.6cqw no-repeat,
+    linear-gradient(var(--k), var(--k)) 0 100% / 100% 2.6cqw no-repeat,
+    linear-gradient(112deg, rgba(255, 255, 255, .26) 0, rgba(255, 255, 255, .07) 27%, transparent 27.5% 62%, rgba(255, 255, 255, .07) 62.5% 71%, transparent 71.5%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), inset -1px 0 0 rgba(255, 255, 255, .14);
 }
 .vc-made { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 11% 9% 9% 13%; container-type: inline-size; }
@@ -104,9 +110,8 @@
   /* alto que queda para la caja, y tope por ancho */
   --w: min(74vw, calc((100dvh - 24.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)) / 1.5), 25rem); --d: calc(var(--w) * .105);
 }
-.vc-glow { position: absolute; inset: 0; opacity: .42; }
+.vc-glow { position: absolute; inset: 0; }
 .vc-glow canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.vc-hand::before { content: ""; position: absolute; inset: 0; z-index: 1; background: radial-gradient(75% 55% at 50% 38%, transparent, rgba(6, 5, 9, .82)); }
 .vc-hand > :not(.vc-glow) { position: relative; z-index: 2; }
 .vc-hand-top { display: flex; align-items: center; justify-content: space-between; padding: max(env(safe-area-inset-top) + .4rem, 1.25rem) 1rem 0; }
 .vc-tool { display: flex; height: 3.25rem; width: 3.25rem; flex: none; align-items: center; justify-content: center; border-radius: 99px; background: rgba(0, 0, 0, .42); color: var(--color-snow); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); transition: transform .15s; }
@@ -114,7 +119,9 @@
 
 .vc-stage { flex: 1; min-height: 0; display: grid; place-items: center; touch-action: none; perspective: 62rem; cursor: grab; }
 .vc-stage > * { grid-area: 1 / 1; }
-.vc-size { width: var(--w); aspect-ratio: 2 / 3; }
+/* una sombra para todas, quieta en el sitio de la del centro: una por caja gastaba el doble que la carátula */
+.vc-size { position: relative; width: var(--w); aspect-ratio: 2 / 3; }
+.vc-size::before { content: ""; position: absolute; inset: 6% -13% -11%; background: radial-gradient(closest-side, rgba(0, 0, 0, .75) 55%, rgba(0, 0, 0, .4) 78%, transparent); }
 .vc-case { width: var(--w); aspect-ratio: 2 / 3; transform-style: preserve-3d; will-change: transform; }
 .vc-lift, .vc-turn { position: absolute; inset: 0; transform-style: preserve-3d; }
 /* de frente se ve algo más pequeña; al darle la vuelta se acerca para leerla */
@@ -122,7 +129,7 @@
 .vc-turn[data-flipped="true"] { transform: rotateY(180deg); }
 .vc-face { position: absolute; backface-visibility: hidden; -webkit-backface-visibility: hidden; border-radius: 4px; }
 .vc-front, .vc-back { inset: 0; }
-.vc-front { transform: translateZ(calc(var(--d) / 2)); box-shadow: 0 1.6rem 2.6rem rgba(0, 0, 0, .55); }
+.vc-front { transform: translateZ(calc(var(--d) / 2)); }
 .vc-back { transform: rotateY(180deg) translateZ(calc(var(--d) / 2)); }
 .vc-side { top: 0; bottom: 0; left: calc(50% - var(--d) / 2); width: var(--d); border-radius: 1px; }
 .vc-spine { transform: rotateY(-90deg) translateZ(calc(var(--w) / 2)); background-size: 100% 100%, 1100% 100%, cover; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); display: flex; justify-content: center; }
