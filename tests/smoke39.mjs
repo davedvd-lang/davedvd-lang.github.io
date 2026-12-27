@@ -124,6 +124,12 @@ const estados = (page) => page.evaluate(() => Object.fromEntries(JSON.parse(loca
   await page.getByRole("button", { name: "Series", exact: true }).click(); await page.waitForTimeout(400);
   await page.getByRole("button", { name: "Verlas en el Videoclub" }).click(); await page.waitForTimeout(500);
   ok("7. desde Series se entra directamente a las series", (await cajas(page, "En la estantería")).join() === "Serie corta");
+  await page.goBack(); await page.waitForTimeout(400);
+  await page.getByRole("button", { name: "Hoy", exact: true }).click(); await page.waitForTimeout(300);
+  const y = async (l) => (await l.first().boundingBox());
+  const [des, nov, club, noche, barra] = await Promise.all([page.getByRole("button", { name: "Descubrir" }), page.getByRole("button", { name: "Abrir Novedades" }), page.getByRole("button", { name: "Abrir Videoclub" }), page.getByText("Para esta noche", { exact: true }), page.locator("nav")].map(y));
+  ok("   en Hoy, Descubrir y Novedades a la par, el Videoclub debajo, y «Para esta noche» sigue a la vista",
+    Math.abs(des.y - nov.y) < 1 && nov.x > des.x + des.width && club.y > des.y + des.height && club.width > des.width * 2 && noche.y + 60 < barra.y);
   ok("   sin errores", page.errors.length === 0);
   if (page.errors.length) console.log(page.errors);
 }

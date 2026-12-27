@@ -121,9 +121,11 @@ el frente a 0,92 para que la letra pequeña se lea nítida.
 1. **Cabecera**: saludo según la hora + chips de racha (en curso / pendientes / horas).
 2. **Sigues viendo**: carrusel horizontal con *snap*; cada tarjeta = póster, progreso y el
    botón ámbar de acción única. Es lo primero que ves y lo primero que puedes tocar.
-3. **Para esta noche**: filas compactas de la watchlist con ▶ para empezar al momento.
-4. **Últimas vistas**: tira de pósteres pequeños con tu nota (cierra el ciclo emocional).
-5. **Tab bar**: Hoy · Pelis · **[+] flotante central** · Series · Stats.
+3. **Descubrir | Novedades** a medias y **Videoclub** a lo ancho (en tablet, los tres en fila). Es el tope:
+   lo siguiente que se invente va a otra pestaña o sustituye a algo.
+4. **Para esta noche**: filas compactas de la watchlist con ▶ para empezar al momento.
+5. **Últimas vistas**: tira de pósteres pequeños con tu nota (cierra el ciclo emocional).
+6. **Tab bar**: Hoy · Pelis · **[+] flotante central** · Series · Stats.
 
 ### Filtros y ordenación
 Cada biblioteca ordena por **Reciente** (fecha de añadido, por defecto), **Duración**

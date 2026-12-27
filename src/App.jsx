@@ -1144,31 +1144,27 @@ function HomeView({ lib, streak, pausedNews, onAdvance, onStart, onOpen, onAdd, 
         )}
       </section>
 
-      <section className="px-5 tab:grid tab:grid-cols-2 tab:gap-3">
+      {/* tres puertas en dos filas: apiladas echaban «Para esta noche» fuera de la pantalla.
+          Hoy es para decidir qué ver, no un menú: aquí no cabe una cuarta. */}
+      <section className={`grid gap-2.5 px-5 tab:gap-3 ${onNews ? "grid-cols-2" : ""} ${onNews && onClub ? "tab:grid-cols-3" : ""}`}>
         <button
           onClick={onDiscover}
-          className="flex w-full items-center justify-between rounded-3xl bg-gradient-to-r from-brass/20 to-brass/5 p-4 ring-1 ring-brass/30 transition-transform active:scale-[.98]"
+          className="rounded-3xl bg-gradient-to-r from-brass/20 to-brass/5 px-3.5 py-4 text-left ring-1 ring-brass/30 transition-transform active:scale-[.98] tab:px-4"
         >
-          <span className="text-left">
-            <span className="block text-base font-extrabold tracking-tight text-snow">🔥 Descubrir</span>
-            <span className="mt-0.5 block text-xs text-fog">desliza y decide: 👎 no · ➕ por ver · ✓ vista</span>
-          </span>
-          <ChevronRight size={18} className="shrink-0 text-brass" />
+          <span className="block whitespace-nowrap text-base max-[359px]:text-sm font-extrabold tracking-tight text-snow">🔥 Descubrir</span>
+          <span className="mt-0.5 block text-xs text-fog">desliza y decide</span>
         </button>
         {onNews && (
           <button
             onClick={onNews}
             aria-label="Abrir Novedades"
-            className="mt-2.5 flex w-full items-center justify-between rounded-3xl bg-gradient-to-r from-mint/15 tab:mt-0 to-mint/5 p-4 ring-1 ring-mint/25 transition-transform active:scale-[.98]"
+            className="rounded-3xl bg-gradient-to-r from-mint/15 to-mint/5 px-3.5 py-4 text-left ring-1 ring-mint/25 transition-transform active:scale-[.98] tab:px-4"
           >
-            <span className="text-left">
-              <span className="block text-base font-extrabold tracking-tight text-snow">🗓️ Novedades</span>
-              <span className="mt-0.5 block text-xs text-fog">estrenos de series y pelis · lo nuevo de tus series</span>
-            </span>
-            <ChevronRight size={18} className="shrink-0 text-mint" />
+            <span className="block whitespace-nowrap text-base max-[359px]:text-sm font-extrabold tracking-tight text-snow">🗓️ Novedades</span>
+            <span className="mt-0.5 block text-xs text-fog">estrenos y capítulos</span>
           </button>
         )}
-        {onClub && <ClubDoor onOpen={onClub} className="mt-2.5 w-full tab:col-span-2 tab:mt-0" />}
+        {onClub && <ClubDoor onOpen={onClub} className={onNews ? "col-span-2 tab:col-span-1" : ""} />}
       </section>
 
       <section className="px-5">
