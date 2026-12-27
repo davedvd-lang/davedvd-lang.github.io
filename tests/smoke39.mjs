@@ -82,6 +82,15 @@ const estados = (page) => page.evaluate(() => Object.fromEntries(JSON.parse(loca
   ok("   por los lomos se va más rápido (cuatro de golpe)", await nombre(page) === orden[6]);
   await arrastrar(page, ".vc-spines", 900);
   ok("   en la punta se para en la primera", await nombre(page) === orden[0]);
+  // pasando a tirones, el fondo de detrás no se apaga nunca (lo vio el usuario en su móvil: un parpadeo en negro)
+  await page.evaluate(() => {
+    window.tapado = [];
+    const mira = () => { if (!window.tapado) return; window.tapado.push(Math.max(0, ...[...document.querySelectorAll(".vc-glow canvas")].map((c) => +getComputedStyle(c).opacity))); requestAnimationFrame(mira); };
+    mira();
+  });
+  for (const t of ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft", "ArrowLeft", "ArrowLeft"]) { await page.keyboard.press(t); await page.waitForTimeout(700); }
+  const tapado = await page.evaluate(() => { const l = window.tapado; window.tapado = null; return l; });
+  ok("   el fondo no parpadea en negro al pasar", tapado.length > 60 && Math.min(...tapado) === 1 && await nombre(page) === orden[0]);
   await page.keyboard.press("ArrowRight"); await page.waitForTimeout(500);
   ok("   con teclado, las flechas", await nombre(page) === orden[1]);
 

@@ -104,8 +104,8 @@
   /* alto que queda para la caja, y tope por ancho */
   --w: min(74vw, calc((100dvh - 24.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)) / 1.5), 25rem); --d: calc(var(--w) * .105);
 }
-.vc-glow { position: absolute; inset: -20%; background-size: cover; background-position: 50% 30%; filter: blur(46px) saturate(1.5); opacity: .42; animation: vc-glow .7s ease-out; }
-@keyframes vc-glow { from { opacity: 0; } }
+.vc-glow { position: absolute; inset: 0; opacity: .42; }
+.vc-glow canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .vc-hand::before { content: ""; position: absolute; inset: 0; z-index: 1; background: radial-gradient(75% 55% at 50% 38%, transparent, rgba(6, 5, 9, .82)); }
 .vc-hand > :not(.vc-glow) { position: relative; z-index: 2; }
 .vc-hand-top { display: flex; align-items: center; justify-content: space-between; padding: max(env(safe-area-inset-top) + .4rem, 1.25rem) 1rem 0; }
@@ -129,14 +129,14 @@
 .vc-spine span { writing-mode: vertical-rl; font: 600 calc(var(--d) * .52)/calc(var(--d)) "Rotulo", sans-serif; color: #fff; padding-block: 8%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vc-edge { transform: rotateY(90deg) translateZ(calc(var(--w) / 2)); background: linear-gradient(90deg, #19171d, #38343f 45%, #19171d 55%, #2c2932); }
 /* las de los lados, más a oscuras */
-.vc-front::after, .vc-spine::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: #08070b; opacity: var(--dark, 0); pointer-events: none; }
+.vc-shade { position: absolute; inset: 0; background: #08070b; opacity: 0; will-change: opacity; pointer-events: none; }
 .vc-hand .vc-price { font-size: 1.2rem; }
 .vc-hand .vc-burst { width: 5rem; font-size: 1.3rem; }
 
 .vc-back { container-type: inline-size; }
 .vc-back-in { position: relative; height: 100%; display: flex; flex-direction: column; gap: .6rem; padding: 7.5% 8% 6.5%; overflow: hidden; border-radius: inherit; background: #131217; color: #fff; }
 .vc-back-in > * { position: relative; }
-.vc-back-art { position: absolute !important; inset: -14%; background-size: cover; background-position: 50% 40%; filter: blur(20px) saturate(1.9) brightness(.42); }
+.vc-back-in > .vc-back-art { position: absolute; inset: 0; width: 100%; height: 100%; }
 .vc-back-in::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: .45rem solid #131217; border-right-width: .8rem; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); pointer-events: none; }
 .vc-back-title { font: 600 clamp(1.2rem, 8.6cqw, 2.1rem)/1.02 "Rotulo", sans-serif; text-transform: uppercase; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; flex: none; }
 .vc-back-text { flex: 1; min-height: 0; overflow: hidden; font-size: clamp(.75rem, 4.5cqw, 1.02rem); line-height: 1.42; color: rgba(255, 255, 255, .93); }
@@ -152,7 +152,7 @@
 
 .vc-below { flex: none; padding-bottom: 1.1rem; text-align: center; }
 .vc-name { display: flex; min-height: 5.6rem; flex-direction: column; justify-content: center; padding: 0 1.5rem .8rem; animation: vc-name .22s ease-out; }
-@keyframes vc-name { from { opacity: 0; transform: translateY(5px); } }
+@keyframes vc-name { from { opacity: .6; } }
 
 /* los lomos: para recorrer rápido la estantería entera */
 .vc-spines { flex: none; height: calc(8.4rem + env(safe-area-inset-bottom)); touch-action: none; cursor: grab; overflow: hidden; }
@@ -161,7 +161,8 @@
 .vc-lomo-art { position: absolute; inset: 0; background-size: 100% 100%, 1100% 100%, cover; box-shadow: inset 1px 0 0 rgba(255, 255, 255, .22), inset -2px 0 3px rgba(0, 0, 0, .5); }
 .vc-lomo-text { position: absolute; inset: 5px 0; writing-mode: vertical-rl; font: 600 .86rem/23px "Rotulo", sans-serif; color: rgba(255, 255, 255, .92); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vc-lomo[data-on="true"] { transform: translateY(-.65rem); }
-.vc-lomo:not([data-on="true"]) .vc-lomo-art { filter: brightness(.68); }
+.vc-lomo-art::after { content: ""; position: absolute; inset: 0; background: rgba(6, 5, 10, .34); }
+.vc-lomo[data-on="true"] .vc-lomo-art::after { opacity: 0; }
 .vc-rail-hand { position: absolute; inset: auto 0 0; justify-content: center; height: calc(2.1rem + env(safe-area-inset-bottom)); padding: .5rem 0 env(safe-area-inset-bottom); }
 
 @media (min-width: 640px) and (min-height: 480px) {
@@ -186,7 +187,7 @@
   .vc-below { grid-area: 1 / 2 / 3 / 3; align-self: center; padding-top: 3rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .vc, .vc-neon, .vc-hand, .vc-glow, .vc-name { animation: none; }
+  .vc, .vc-neon, .vc-hand, .vc-name { animation: none; }
   .vc-box { animation: none; }
   .vc-turn { transition: none; }
 }

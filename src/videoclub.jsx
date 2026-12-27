@@ -71,7 +71,35 @@ function tint(item) {
   return [`hsl(${h} 45% 38%)`, `hsl(${(h + 25) % 360} 45% 11%)`];
 }
 
-function Cover({ item, src, sharp }) {
+const load = (src) => new Promise((ok, no) => {
+  const img = new Image();
+  img.onload = () => ok(img);
+  img.onerror = no;
+  img.src = src;
+});
+
+/** La carátula hecha un borrón, en un lienzo diminuto que luego se estira. Se pinta UNA vez:
+    con `filter: blur()` el móvil lo recalculaba sin parar y se notaba al pasar deprisa. */
+function smudge(canvas, item, img, dim = 0) {
+  const { width: w, height: h } = canvas;
+  const c = canvas.getContext("2d");
+  if (!c) return canvas;
+  const g = c.createLinearGradient(0, 0, 0, h);
+  tint(item).forEach((color, i) => g.addColorStop(i, color));
+  c.fillStyle = g;
+  c.fillRect(0, 0, w, h);
+  if (img) {
+    const k = Math.max(w / img.naturalWidth, h / img.naturalHeight) * 1.25;
+    c.filter = "blur(3px) saturate(1.6)";
+    c.drawImage(img, (w - img.naturalWidth * k) / 2, (h - img.naturalHeight * k) * 0.4, img.naturalWidth * k, img.naturalHeight * k);
+    c.filter = "none";
+  }
+  c.fillStyle = `rgba(6,5,9,${dim})`;
+  c.fillRect(0, 0, w, h);
+  return canvas;
+}
+
+function Cover({ item, src, sharp, near }) {
   const [bad, setBad] = useState("");
   const [from, to] = tint(item);
   const big = sharp && src?.includes("/t/p/w342/") ? src.replace("/t/p/w342/", "/t/p/w500/") : null;
@@ -82,7 +110,7 @@ function Cover({ item, src, sharp }) {
         <span className="vc-made-title">{item.title}</span>
       </span>
       {src && bad !== src && (
-        <img src={src} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setBad(src)} />
+        <img src={src} alt="" loading={near ? "eager" : "lazy"} decoding="async" draggable={false} onError={() => setBad(src)} />
       )}
       {big && <img src={big} alt="" decoding="async" draggable={false} onError={(e) => e.currentTarget.remove()} />}
     </span>
@@ -233,8 +261,10 @@ function Hand({ name, list, at, from, stock, kit, onTake, onSheet, onClose }) {
 
   /* Coloca cajas y lomos según `pos`, sin pasar por React: así el gesto va a la velocidad
      del dedo aunque haya mil títulos (solo existen los que se ven). */
+  const caseW = useRef(0);        // ancho de una caja: medirlo en cada fotograma frena
+  const width = () => (caseW.current ||= stage.current?.firstElementChild?.offsetWidth || 0) || 260;
   const place = () => {
-    const w = stage.current?.firstElementChild?.offsetWidth || 260;
+    const w = width();
     for (const [i, el] of cases.current) {
       const d = i - pos.current;
       const near = clamp(d, -1, 1);
@@ -242,7 +272,7 @@ function Hand({ name, list, at, from, stock, kit, onTake, onSheet, onClose }) {
       el.style.transform = `translateX(${near * w * 0.66 + far * w * 0.26}px) translateZ(${-Math.abs(near) * w * 0.55 - Math.abs(far) * w * 0.12}px) rotateY(${-near * 62}deg)`;
       el.style.zIndex = 50 - Math.round(Math.abs(d) * 4);
       el.style.opacity = clamp(3.6 - Math.abs(d), 0, 1);
-      el.style.setProperty("--dark", clamp(Math.abs(d) * 0.4, 0, 0.62));
+      if (el.shade) el.shade.style.opacity = clamp(Math.abs(d) * 0.4, 0, 0.62);
     }
     if (strip.current) strip.current.style.transform = `translateX(${-(pos.current + 0.5) * SPINE}px)`;
   };
@@ -269,7 +299,7 @@ function Hand({ name, list, at, from, stock, kit, onTake, onSheet, onClose }) {
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
   useEffect(() => { if (idx > last) { shown.current = last; setIdx(last); glide(last); } }, [last]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const f = () => setWide(window.innerWidth);
+    const f = () => { caseW.current = 0; setWide(window.innerWidth); place(); };
     window.addEventListener("resize", f);
     return () => window.removeEventListener("resize", f);
   }, []);
@@ -322,7 +352,7 @@ function Hand({ name, list, at, from, stock, kit, onTake, onSheet, onClose }) {
     },
     onPointerCancel: () => { drag.current = null; glide(shown.current); },
   });
-  const onCases = grab(() => (stage.current?.firstElementChild?.offsetWidth || 260) * 0.5);
+  const onCases = grab(() => width() * 0.5);
   const onSpines = grab(() => SPINE);
 
   useEffect(() => {
@@ -359,11 +389,18 @@ function Hand({ name, list, at, from, stock, kit, onTake, onSheet, onClose }) {
   const turn = () => setFlipped((f) => !f);
   useEffect(() => { if (flipped) kit.peek(item); }, [flipped, item, kit]);
 
-  // el resplandor de fondo cambia al parar, no con cada caja que pasa
+  // lo que cuesta (resplandor de fondo, carátula grande) cambia al parar, no con cada caja que pasa
   const [glow, setGlow] = useState(item);
-  useEffect(() => { const t = setTimeout(() => setGlow(item), 160); return () => clearTimeout(t); }, [item]);
+  useEffect(() => { const t = setTimeout(() => setGlow(item), 240); return () => clearTimeout(t); }, [item]);
+  // y las carátulas de las que vienen se van pidiendo antes de que lleguen
+  useEffect(() => {
+    for (let d = 3; d <= 10; d++) for (const it of [list[idx + d], list[idx - d]]) {
+      const src = it && kit.cover(it);
+      if (src) new Image().src = src;
+    }
+  }, [idx]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const around = Math.ceil(wide / SPINE / 2) + 5;
+  const around = Math.ceil(wide / SPINE / 2) + 12;
   const window_ = (r) => list.map((_, i) => i).slice(Math.max(0, idx - r), idx + r + 1);
   const waiting = stock === "watchlist";
   const reserved = waiting && kit.notOut(item);
@@ -371,7 +408,7 @@ function Hand({ name, list, at, from, stock, kit, onTake, onSheet, onClose }) {
 
   return (
     <div className="vc-hand" role="group" aria-label={`Estantería ${name}`}>
-      <div className="vc-glow" aria-hidden key={glow.id} style={{ backgroundImage: kit.cover(glow) ? `url("${kit.cover(glow)}")` : `linear-gradient(${tint(glow).join(",")})` }} />
+      <Glow item={glow} src={kit.cover(glow)} />
       <div className="vc-hand-top">
         <button onClick={onClose} aria-label="Volver a las estanterías"
           className="flex h-11 items-center gap-1 rounded-full bg-black/40 pl-2 pr-4 text-sm font-bold text-snow ring-1 ring-white/10 transition-transform active:scale-95">
@@ -387,11 +424,11 @@ function Hand({ name, list, at, from, stock, kit, onTake, onSheet, onClose }) {
 
       <div className="vc-stage" ref={stage} {...onCases}>
         <div className="vc-size" aria-hidden />
-        {window_(4).map((i) => {
+        {window_(wide < 640 ? 3 : 4).map((i) => {
           const it = list[i];
           const mid = i === idx;
           return (
-            <div key={it.id} className="vc-case" data-i={i} data-kind="caja" ref={(el) => { if (el) cases.current.set(i, el); return () => { if (cases.current.get(i) === el) cases.current.delete(i); }; }}>
+            <div key={it.id} className="vc-case" data-i={i} data-kind="caja" ref={(el) => { if (el) { el.shade = el.querySelector(".vc-shade"); cases.current.set(i, el); } return () => { if (cases.current.get(i) === el) cases.current.delete(i); }; }}>
               <Case item={it} src={kit.cover(it)} fresh={kit.fresh} flipped={mid && flipped} settled={it === glow} info={mid ? kit.info(it) : undefined} />
             </div>
           );
@@ -439,17 +476,20 @@ function Hand({ name, list, at, from, stock, kit, onTake, onSheet, onClose }) {
 
 /* La caja y el lomo, con memo: al pasar deprisa solo se rehacen los que cambian. */
 const Case = memo(function Case({ item, src, fresh, flipped, settled, info }) {
+  const [turned, setTurned] = useState(false); // el dorso se monta la primera vez que se gira
+  if (flipped && !turned) setTurned(true);
   return (
     <div className="vc-lift">
       <div className="vc-turn" data-flipped={flipped}>
         <div className="vc-face vc-front">
-          <Cover item={item} src={src} sharp={settled} />
+          <Cover item={item} src={src} sharp={settled} near />
           <Sticker item={item} fresh={fresh} />
+          <span className="vc-shade" />
         </div>
         <div className="vc-face vc-side vc-spine" style={spineArt(item, src)}><span>{item.title}</span></div>
         <div className="vc-face vc-side vc-edge" />
         <div className="vc-face vc-back" aria-hidden={!flipped}>
-          {(settled || flipped) && <BackCover item={item} src={src} info={info} />}
+          {turned && <BackCover item={item} src={src} info={info} />}
         </div>
       </div>
     </div>
@@ -465,9 +505,35 @@ const Spine = memo(function Spine({ item, src, i, on }) {
   );
 });
 
+/* El resplandor del fondo. El color nuevo aparece ENCIMA del anterior, que no se quita hasta
+   quedar tapado: antes se quitaba primero y, pasando deprisa, el fondo parpadeaba en negro. */
+function Glow({ item, src }) {
+  const box = useRef(null);
+  useEffect(() => {
+    let gone = false;
+    const show = (img) => {
+      if (gone || !box.current) return;
+      const canvas = Object.assign(document.createElement("canvas"), { width: 40, height: 80 });
+      const older = [...box.current.children];
+      box.current.append(smudge(canvas, item, img));
+      const clean = () => older.forEach((c) => c.remove());
+      if (calm()) clean();
+      else canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600, easing: "ease-out" }).onfinish = clean;
+    };
+    if (src) load(src).then(show, () => show(null)); else show(null);
+    return () => { gone = true; };
+  }, [item.id, src]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <div className="vc-glow" ref={box} aria-hidden />;
+}
+
 /* La carátula de atrás: sinopsis, quién sale y dónde verla, como en las cajas de verdad. */
 function BackCover({ item, src, info }) {
   const box = useRef(null);
+  const art = useRef(null);
+  useLayoutEffect(() => {
+    smudge(art.current, item, null, 0.58);
+    if (src) load(src).then((img) => art.current && smudge(art.current, item, img, 0.58), () => {});
+  }, [item, src]);
   const synopsis = item.synopsis || info?.synopsis;
   const [lines, setLines] = useState(8);
   useLayoutEffect(() => {
@@ -481,7 +547,7 @@ function BackCover({ item, src, info }) {
   const bars = Array.from({ length: 34 }, (_, i) => 1 + Math.floor(hash(`${item.title}${i}`) * 3));
   return (
     <div className="vc-back-in">
-      <span className="vc-back-art" aria-hidden style={{ backgroundImage: src ? `url("${src}")` : `linear-gradient(${tint(item).join(",")})` }} />
+      <canvas className="vc-back-art" ref={art} width="40" height="60" aria-hidden />
       <p className="vc-back-title">{item.title}</p>
       <div className="vc-back-text" ref={box}>
         <p style={{ WebkitLineClamp: lines }}>{synopsis || "Sin sinopsis. A veces se elegía por la carátula y punto."}</p>
