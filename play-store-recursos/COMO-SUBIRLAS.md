@@ -13,18 +13,21 @@ https://play.google.com/console/u/0/developers/4695394785777285058/app/497404447
 En esa misma pantalla, **Nombre de la aplicación**: `Butaca: diario de cine y TV` (27 de 30
 caracteres). En el móvil sigue saliendo «Butaca».
 
-## Los textos (25 dic 2026)
+## Los textos (28 dic 2026: Videoclub y copia en Drive)
 
 **Descripción breve** (máx. 80):
 
 ```
-Tu diario de series y pelis: qué ves, qué te queda y qué se estrena. Sin cuenta.
+Tu diario de series y pelis, con videoclub propio. Sin cuenta y sin anuncios.
 ```
 
 **Descripción completa** (máx. 4000):
 
 ```
 Butaca es tu diario personal de series y películas. Apunta lo que ves, lo que te queda y lo que quieres ver, sin crear cuenta y sin anuncios.
+
+📼 Tu propio videoclub
+Tus pelis y series por ver, en estanterías. Coge una caja, dale la vuelta para leer de qué va y, si no te decides, pulsa «Elige tú».
 
 🎬 Un toque y capítulo visto
 Marca el siguiente capítulo desde la pantalla de inicio. Butaca recuerda por dónde vas en cada serie, temporada a temporada.
@@ -45,7 +48,7 @@ Sinopsis, reparto, tráiler, dónde verla en España y opiniones en español. En
 Tu peli y tu serie del año, tus géneros y tus rachas, con una imagen lista para compartir.
 
 🔒 Tus datos son tuyos
-Tu videoteca se guarda en tu dispositivo, no en servidores nuestros. Sin registro, sin publicidad y sin seguimiento. Puedes exportar una copia cuando quieras.
+Tu videoteca se guarda en tu dispositivo, no en servidores nuestros. Sin registro, sin publicidad y sin seguimiento. Puedes exportar una copia cuando quieras o, si lo activas, guardar una cada semana en tu propio Google Drive.
 
 ¿Es tu primera vez? Una guía de un minuto te enseña lo básico, y puedes saltarla.
 
@@ -53,8 +56,6 @@ Butaca no es una app para ver series ni películas: te ayuda a organizarlas.
 
 Esta app usa la API de TMDB, pero no está respaldada ni certificada por TMDB. Los datos de plataformas son de JustWatch.
 ```
-
-Cuando se active la copia en Google Drive, añadirla en «Tus datos son tuyos».
 
 ## Qué va en cada campo
 
@@ -64,18 +65,21 @@ tres primeras son las que se ven sin deslizar.
 | Campo en Play Console | Archivo(s) de esta carpeta |
 |---|---|
 | **Gráfico de funciones** | `grafico-funciones-1024x500.png` |
-| **Capturas de pantalla de teléfonos** | `01-hoy.png` … `07-stats.png` (las 7) |
-| **Capturas para tablets de 7 pulgadas** | los 6 `tablet7-*.png` |
-| **Capturas de tablets de 10 pulgadas** | los 6 `tablet10-*.png` |
+| **Capturas de pantalla de teléfonos** | `01-videoclub.png` … `08-tu-anio.png` (las 8) |
+| **Capturas para tablets de 7 pulgadas** | los 8 `tablet7-*.png` |
+| **Capturas de tablets de 10 pulgadas** | los 8 `tablet10-*.png` |
 | **Icono** | `icono-512.png` (no ha cambiado) |
 
 Al terminar, **Guardar** y luego **Enviar a revisión** (Descripción general de la publicación).
 
-## Sobre las imágenes (24 dic 2026)
+## Sobre las imágenes (28 dic 2026)
 
-Teléfono 1080×1920, tablet 1200×1920 y 1600×2560, PNG sin transparencia. Son la app de
-verdad con una videoteca de ejemplo; los carteles salen de las capturas del móvil del
-usuario. No se usaron las capturas tal cual porque son más alargadas de lo que admite
-Google (el lado largo no puede pasar del doble del corto) y se veían fallos que corrige la
-1.15. Los carteles son de sus distribuidoras: si Google o alguna lo pidiera, hay que
-cambiarlos.
+Teléfono 1080×1920, tablet 1200×1920 y 1600×2560, PNG sin transparencia. Las tres del
+Videoclub (01 a 03) son capturas reales del móvil del usuario, con la hora y los iconos de
+arriba cambiados. `04-hoy` es la pantalla de la 1.17 con una videoteca de ejemplo, y de la
+05 a la 08 son las del 24 dic. Las capturas no se suben tal cual porque son más alargadas de
+lo que admite Google (el lado largo no puede pasar del doble del corto).
+
+Los carteles son de sus distribuidoras: si Google o alguna lo pidiera, hay que cambiarlos. En
+`plan-b/` están las 8 de teléfono con pelis y series inventadas (faltarían las de tablet y el
+gráfico de funciones).
