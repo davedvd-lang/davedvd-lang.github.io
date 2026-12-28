@@ -30,3 +30,8 @@ npm run build   # regenera index.html desde src/
 
 Las decisiones de diseño (arquitectura de información, flujos, paleta, microinteracciones)
 están documentadas en [DESIGN.md](DESIGN.md).
+
+## Derechos
+
+© 2026 Wothan. Todos los derechos reservados: el código se puede ver, pero no copiar ni usar en
+otros proyectos sin permiso. Detalles en [LICENSE](LICENSE).

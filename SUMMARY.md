@@ -106,6 +106,10 @@ también el proyecto Android) → `node tests/smoke8.mjs` → commit + push a `m
    **Para después**: renombrar «Estrenos de esta semana» en Novedades (cuenta también los 7 días
    anteriores); guardar sin el tope de 5 MB (IndexedDB); reto del año (en Stats); ranking para
    compartir; importar de Letterboxd, TV Time…; «Mis plataformas», si el usuario la quiere.
+   **1.18 (principios de enero de 2027), en la rama de trabajo**: hechos los avisos que no se
+   pierden y el aviso de derechos (`LICENSE`, a nombre de Wothan, el desarrollador que sale en
+   Google Play). Faltan: reto del año, renombrar «Estrenos de esta semana», que la X y el neón
+   del Videoclub no se crucen con la barra de estado al bajar, y citar a TVmaze en Stats.
 6. **Ideas encoladas** (no empezadas): desglose «este año/total» más rico en Stats;
    notificaciones de nueva temporada como push nativo; filtro por idioma/país en
    Descubrir (tandas temáticas); sincronización entre móviles vía Drive del usuario (fase 2).
