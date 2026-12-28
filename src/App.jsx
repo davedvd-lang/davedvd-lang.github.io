@@ -3348,8 +3348,9 @@ export default function App() {
     toastTimer.current = setTimeout(() => setToast(null), ms);
   };
 
-  /* Avisos de capítulos (src/alerts.js): con ellos activados, al abrir la app y cada
-     vez que cambian tus series (o su estado) se reprograman los de los próximos días. */
+  /* Avisos de capítulos (src/alerts.js): con ellos activados, al abrir la app, al volver
+     a ella (Android puede tenerla días abierta por detrás) y cada vez que cambian tus
+     series o su estado, se reprograman los del próximo mes. */
   const libRef = useRef(lib);
   libRef.current = lib;
   const activityRef = useRef(activity);
@@ -3359,11 +3360,20 @@ export default function App() {
     .map((i) => `${i.tmdbId}:${i.status}:${i.alerts ?? ""}`).sort().join("|");
   useEffect(() => {
     if (!alertsOn || !tmdbKey) return undefined;
-    const t = setTimeout(async () => {
-      // -1: quitaste el permiso en los Ajustes de Android → que el interruptor no mienta
-      if ((await syncAlerts(libRef.current, tmdbKey)) === -1) setAlertsOn(false);
-    }, 2500);
-    return () => clearTimeout(t);
+    let t;
+    let last = Date.now();
+    const sync = () => {
+      clearTimeout(t);
+      last = Date.now();
+      t = setTimeout(async () => {
+        // -1: quitaste el permiso en los Ajustes de Android → que el interruptor no mienta
+        if ((await syncAlerts(libRef.current, tmdbKey)) === -1) setAlertsOn(false);
+      }, 2500);
+    };
+    const back = () => { if (document.visibilityState === "visible" && Date.now() - last > 36e5) sync(); };
+    sync();
+    document.addEventListener("visibilitychange", back);
+    return () => { clearTimeout(t); document.removeEventListener("visibilitychange", back); };
   }, [alertsOn, tmdbKey, seriesSig]);
   // tocar un aviso abre la ficha de esa serie
   useEffect(() => {

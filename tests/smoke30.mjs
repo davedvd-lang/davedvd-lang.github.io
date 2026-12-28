@@ -135,6 +135,54 @@ const atras = async (page) => { await page.evaluate(() => window.__android.back(
   await ctx.close();
 }
 
+// ─── 7. que no se pierda ninguno (28 dic 2026: «no sé si realmente me salen todas») ───
+{
+  let next = { season_number: 2, episode_number: 4, air_date: "2026-12-18", name: "" };
+  let season = [[4, "2026-12-18"], [5, "2026-12-25"], [6, "2027-01-01"], [7, "2027-01-01"], [8, "2027-03-01"]];
+  let red = true;
+  const { ctx, page, errors } = await open({ permission: "granted" });
+  await ctx.route(/\/3\/tv\/95396(\/season\/2)?\?/, (r) => (!red ? r.abort() : r.fulfill({ json: /season/.test(r.request().url())
+    ? { episodes: season.map(([episode_number, air_date]) => ({ episode_number, air_date })) }
+    : { status: "Returning Series", seasons: [{ season_number: 1, episode_count: 9 }], next_episode_to_air: next } })));
+  const suyos = async () => (await android(page)).pending.filter((n) => n.title === "Severance")
+    .map((n) => `${new Date(n.schedule.at).toLocaleDateString("es")} ${n.body}`).sort().join(" | ");
+  const espera = async (f) => { for (let i = 0; i < 40 && !f(await suyos()); i++) await page.waitForTimeout(150); return suyos(); };
+  const hora = (t) => page.clock.setFixedTime(new Date(t));
+  await page.evaluate(() => { localStorage.setItem("butaca:alerts:v1", "1"); localStorage.removeItem("butaca:airing:v1"); });
+  await page.reload();
+  let s = await espera((x) => x.includes("1/1/2027"));
+  ok(`7. apunta el mes entero, no solo el siguiente: ${s}`, s === "1/1/2027 Hoy salen 2 capítulos, desde el T2·E6 | 18/12/2026 Hoy sale el T2·E4 | 25/12/2026 Hoy sale el T2·E5");
+
+  await hora("2026-12-18T10:05:00");
+  await page.reload();
+  await page.waitForTimeout(3600);
+  s = await suyos();
+  ok("   abrir la app a las 10:05 no cancela el de hoy, que Android aún no ha enseñado", s.includes("18/12/2026") && s.includes("25/12/2026"));
+
+  red = false;
+  await hora("2026-12-20T12:00:00");
+  await page.reload();
+  await page.waitForTimeout(3600);
+  s = await suyos();
+  ok("   sin red, los que ya estaban apuntados se quedan; el del viernes, fuera", s === "1/1/2027 Hoy salen 2 capítulos, desde el T2·E6 | 25/12/2026 Hoy sale el T2·E5");
+
+  red = true;
+  next = { season_number: 2, episode_number: 5, air_date: "2026-12-26", name: "" };
+  season = [[4, "2026-12-18"], [5, "2026-12-26"], [6, "2027-01-02"]];
+  await hora("2026-12-22T12:00:00");
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  s = await espera((x) => x.includes("26/12/2026"));
+  ok("   volver a la app sin que se haya cerrado los pone al día (cambió la fecha)", s === "2/1/2027 Hoy sale el T2·E6 | 26/12/2026 Hoy sale el T2·E5");
+
+  await hora("2026-12-26T10:05:00");
+  await page.evaluate(() => { const l = JSON.parse(localStorage.getItem("butaca:lib:v1")); l.find((i) => i.title === "Severance").status = "dropped"; localStorage.setItem("butaca:lib:v1", JSON.stringify(l)); });
+  await page.reload();
+  s = await espera((x) => !x);
+  ok("   si la abandonas, tampoco sale el de hoy", s === "");
+  ok("   sin errores", errors.length === 0);
+  await ctx.close();
+}
+
 // ─── 6. apagar mientras se consultan las fechas no deja avisos sueltos ───
 {
   const { ctx, page } = await open({ permission: "granted" });

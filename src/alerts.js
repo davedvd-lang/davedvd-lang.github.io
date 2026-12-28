@@ -4,6 +4,9 @@
 // series» en Novedades), así que al abrir la app se programan notificaciones LOCALES
 // para los próximos capítulos de tus series, a las 10:00 del día de emisión. Android
 // las dispara aunque la app esté cerrada, y las recupera si reinicias el móvil.
+// De las que avisan de cada capítulo se apunta el mes entero, no solo el siguiente:
+// así no falla ninguno aunque pases semanas sin abrir la app. Los que salen el mismo
+// día van en un solo aviso.
 //
 // Qué avisa:
 //   - series que estás viendo o en pausa: cada capítulo nuevo;
@@ -14,15 +17,17 @@
 // no quiero avisos; true = de esta, cada capítulo; sin tocar = lo de arriba.
 //
 // En cada sincronización se cancelan los avisos nuestros y se programan los vigentes:
-// si abandonas una serie o cambia una fecha, no queda ningún aviso viejo.
+// si abandonas una serie o cambia una fecha, no queda ningún aviso viejo. Los de HOY que
+// ya tocaban no se cancelan: Android se toma su margen (llegan pasadas las 10:00) y, si
+// abrías la app en ese rato, el aviso se perdía.
 // Apagados por defecto: se piden con permiso, desde Novedades o Stats.
 import { isNative } from "./native.js";
-import { fetchMyEpisodes } from "./enrich.js";
+import { dayFromToday, fetchMyEpisodes, fetchSeasonDates } from "./enrich.js";
 
 const ALERTS_KEY = "butaca:alerts:v1";
 const CHANNEL = "capitulos";
 const HOUR = 10;     // hora del aviso, el día que sale
-const MAX = 40;      // de sobra (Android admite cientos de alarmas por app)
+const MAX = 60;      // de sobra (Android admite cientos de alarmas por app)
 
 /** Solo en la app nativa. Los tests activan el mismo camino con un plugin simulado. */
 export const alertsSupported = () =>
@@ -66,6 +71,12 @@ export function alertText(ev) {
   const ep = `T${ev.season}·E${ev.episode}`;
   const named = ev.name && !/^(episodio|episode|capítulo)\s*\d+$/i.test(ev.name.trim()) ? `: «${ev.name}»` : "";
   const title = ev.title || ev.item.title;
+  if (ev.count > 1) {
+    const all = `hoy salen ${ev.count} capítulos`;
+    if (ev.kind === "season") return { title, body: `Vuelve con la temporada ${ev.season}: ${all}` };
+    if (ev.kind === "series") return { title, body: `Hoy se estrena: salen ${ev.count} capítulos` };
+    return { title, body: `H${all.slice(1)}, desde el ${ep}` };
+  }
   if (ev.kind === "series") return { title, body: `Hoy se estrena (${ep})${named}` };
   if (ev.kind === "season") return { title, body: `Vuelve con la temporada ${ev.season}: hoy sale el ${ep}` };
   return { title, body: `Hoy sale el ${ep}${named}` };
@@ -86,11 +97,12 @@ export function alertScope(item) {
   return item.status === "watched" ? "back" : "premiere";
 }
 
-async function clearOurs(p, tmdbId = null) {
+/** `keep(n)`: los que se dejan como están. */
+async function clearOurs(p, tmdbId = null, keep = () => false) {
   if (!p) return;
   try {
     const { notifications = [] } = await p.getPending();
-    const ours = notifications.filter((n) => n.extra?.butaca && (!tmdbId || n.extra.tmdbId === tmdbId));
+    const ours = notifications.filter((n) => n.extra?.butaca && (!tmdbId || n.extra.tmdbId === tmdbId) && !keep(n));
     if (ours.length) await p.cancel({ notifications: ours.map((n) => ({ id: n.id })) });
   } catch { /* nada que cancelar */ }
 }
@@ -119,6 +131,41 @@ export async function cancelSeriesAlerts(tmdbId) {
   await clearOurs(p, tmdbId);
 }
 
+/** Los demás capítulos del mes, de las series que avisan de todos. `blind`: series cuyas
+    fechas no se han podido consultar (sin red). */
+async function restOfMonth(events, apiKey) {
+  const today = dayFromToday(0);
+  const until = dayFromToday(30);
+  const blind = new Set();
+  const more = [];
+  const asked = new Set();
+  for (const ev of events) {
+    const k = `${ev.item.tmdbId}:${ev.season}`;
+    if (alertScope(ev.item) !== "all" || asked.has(k)) continue;
+    asked.add(k);
+    try {
+      for (const { ep, air } of await fetchSeasonDates(ev.item, ev.season, apiKey)) {
+        if (!air || air < today || air > until) continue;
+        if (events.some((o) => o.item.tmdbId === ev.item.tmdbId && o.season === ev.season && o.episode === ep)) continue;
+        more.push({ item: ev.item, title: ev.title, date: air, season: ev.season, episode: ep, name: "", kind: "episode" });
+      }
+    } catch { blind.add(ev.item.tmdbId); }
+  }
+  return { more, blind };
+}
+
+/** Un aviso por serie y día: si salen varios capítulos a la vez, los cuenta el primero. */
+function oncePerDay(events) {
+  const days = new Map();
+  for (const ev of [...events].sort((a, b) => a.date.localeCompare(b.date) || a.season - b.season || a.episode - b.episode)) {
+    const k = `${ev.item.tmdbId}:${ev.date}`;
+    const first = days.get(k);
+    if (first) first.count++;
+    else days.set(k, { ...ev, count: 1 });
+  }
+  return [...days.values()];
+}
+
 /** Reprograma los avisos de tus series. Devuelve cuántos quedaron programados, o -1 si
     Android ya no da permiso (los quitaste en sus Ajustes): la app apaga el interruptor. */
 export async function syncAlerts(lib, apiKey) {
@@ -128,20 +175,28 @@ export async function syncAlerts(lib, apiKey) {
   const perm = await p.checkPermissions().catch(() => ({ display: "denied" }));
   if (perm.display !== "granted") return -1;
   const events = await fetchMyEpisodes(lib, apiKey).catch(() => []);
+  const worthy = events.filter((ev) => alertWorthy(ev));
+  const { more, blind } = await restOfMonth(worthy, apiKey);
   const now = new Date();
-  const seen = new Set();
-  const due = events
-    .filter((ev) => alertWorthy(ev))
+  const due = oncePerDay([...worthy, ...more])
     .map((ev) => ({ ev, at: atOf(ev.date), id: alertId(ev.item.tmdbId, ev.season, ev.episode) }))
-    .filter(({ at, id }) => at > now && !seen.has(id) && seen.add(id))
+    .filter(({ at }) => at > now)
     .slice(0, MAX);
+  // se quedan: el de hoy que Android aún no ha enseñado y, si no hay red, los ya apuntados
+  const ids = new Set(due.map(({ id }) => id));
+  const keep = ({ id, extra }) => {
+    const item = lib.find((i) => i.type === "series" && i.tmdbId === extra.tmdbId);
+    if (!extra.at || ids.has(id) || !item || alertScope(item) === "none") return false;
+    if (extra.at > now) return (blind.has(extra.tmdbId) || navigator.onLine === false) && alertScope(item) === "all";
+    return new Date(extra.at).toDateString() === now.toDateString();
+  };
   try {
     await p.createChannel?.({
       id: CHANNEL, name: "Capítulos nuevos",
       description: "El día que sale un capítulo de una serie que sigues", importance: 3,
     });
   } catch { /* Android < 8 o ya existe */ }
-  await clearOurs(p);
+  await clearOurs(p, null, keep);
   // ¿apagados mientras se consultaban las fechas? entonces no se programa nada
   if (!due.length || !alertsEnabled()) return 0;
   try {
@@ -155,7 +210,7 @@ export async function syncAlerts(lib, apiKey) {
         // (quitado del manifiesto a propósito), abre los Ajustes de «Alarmas y
         // recordatorios» en cada sincronización — pasó en la 1.8
         isExactNotification: false,
-        extra: { butaca: true, tmdbId: ev.item.tmdbId },
+        extra: { butaca: true, tmdbId: ev.item.tmdbId, at: at.getTime() },
       })),
     });
   } catch { return 0; }
