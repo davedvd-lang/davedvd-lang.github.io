@@ -5,10 +5,10 @@ import {
   Repeat, RotateCcw, Search, Share2, Sparkles, Star, StickyNote, ThumbsDown, Timer,
   Trash2, Tv, Upload, X,
 } from "lucide-react";
-import { seedLibrary, catalog } from "./data.js";
+import { seedLibrary, catalogFor } from "./data.js";
 import {
   checkSeasonUpdates, enrichPosters, freeCacheSpace, fetchClassics, fetchExtras, fetchSeasonDates, fetchTrending, hasBuiltInKey, hasOwnTmdbKey, hydrateTmdbItem, loadPosterCache,
-  loadTmdbKey, posterKey, saveTmdbKey, searchTmdb, fetchStarterPicks, fetchNews, fetchMyEpisodes, dayFromToday, NOT_MINE, genreES, readableTitles, readableCards,
+  loadTmdbKey, posterKey, saveTmdbKey, searchTmdb, fetchStarterPicks, fetchNews, fetchMyEpisodes, dayFromToday, NOT_MINE, genreES, readableTitles, readableCards, localTitles, needsLocalTitle,
 } from "./enrich.js";
 import { shareCard, shareRecap } from "./share.js";
 import { buildRecap, recapSeason, recapYear, seenAt } from "./recap.js";
@@ -17,7 +17,10 @@ import { isNative, saveBlob } from "./native.js";
 import { useBackLayer } from "./back.js";
 import { alertScope, alertsEnabled, alertsSupported, alertWorthy, cancelSeriesAlerts, disableAlerts, enableAlerts, onAlertTap, syncAlerts } from "./alerts.js";
 import { disableDrive, driveLate, driveState, driveSupported, enableDrive, keepSaving, listDriveCopies, onDriveState, readDriveCopy, saveIfDue, saveToDrive } from "./drive.js";
-import { COUNTRY_GROUPS, countryFlag, countryIsGuess, countryName, getCountry, setCountry } from "./country.js";
+import {
+  COUNTRY_GROUPS, countryAsked, countryFlag, countryIsGuess, countryName, countryOptions, countryScope, filmaffinityEdition,
+  getAlso, getCountry, richerCountries, setAlso, setCountry, shouldAskCountry, titlesAre,
+} from "./country.js";
 import Videoclub from "./videoclub.jsx";
 import { backupEnabled, mirrorStatus, onMirrorStatus, scheduleMirror, takeRestoredCount } from "./backup.js";
 
@@ -318,9 +321,13 @@ function TmdbLogo({ className = "" }) {
 const WELCOME_KEY = "butaca:welcome:v1";
 
 function Welcome({ onEnter, onRecover }) {
+  const [options, setOptions] = useState(countryOptions);
+  const [code, setCode] = useState(options[0]);
+  const pick = (c) => { setCode(c); setOptions((o) => (o.includes(c) ? o : [c, ...o.slice(0, 3)])); };
   return (
-    <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center gap-6 bg-ink px-8 text-center" role="dialog" aria-modal="true">
-      <p className="text-6xl" aria-hidden>🍿</p>
+    <div className="fixed inset-0 z-[60] overflow-y-auto bg-ink" role="dialog" aria-modal="true">
+    <div className="flex min-h-full flex-col items-center justify-center gap-5 px-6 pb-6 pt-[max(env(safe-area-inset-top),20px)] text-center [@media(max-height:720px)]:gap-3.5">
+      <p className="text-6xl [@media(max-height:720px)]:hidden" aria-hidden>🍿</p>
       <div>
         <p className="flex items-center justify-center gap-2 text-sm font-semibold tracking-widest text-brass">BUTACA</p>
         <h1 className="mt-2 text-[26px] font-extrabold leading-tight tracking-tight text-snow">
@@ -328,13 +335,18 @@ function Welcome({ onEnter, onRecover }) {
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-fog">Tu diario personal de series y películas.</p>
       </div>
-      <ul className="space-y-3 text-left text-sm leading-relaxed text-fog">
-        <li className="flex gap-2.5"><span aria-hidden>🎬</span> Apunta lo que ves: capítulos, notas y revisionados en un toque.</li>
-        <li className="flex gap-2.5"><span aria-hidden>🔥</span> ¿Sin plan? Abre <span className="font-bold text-snow">Descubrir</span> y desliza como en las apps de citas.</li>
-        <li className="flex gap-2.5"><span aria-hidden>🔒</span> Todo se guarda <span className="font-bold text-snow">solo en tu dispositivo</span> — sin cuentas ni rastreos.</li>
+      <ul className="space-y-3 text-left text-sm leading-relaxed text-fog [@media(max-height:720px)]:space-y-1.5 [@media(max-height:720px)]:leading-snug">
+        <li className="flex gap-2.5"><span aria-hidden>🎬</span> <span>Apunta lo que ves: capítulos, notas y revisionados en un toque.</span></li>
+        <li className="flex gap-2.5"><span aria-hidden>🔥</span> <span>¿Sin plan? Abre <b className="text-snow">Descubrir</b> y desliza como en las apps de citas.</span></li>
+        <li className="flex gap-2.5"><span aria-hidden>🔒</span> <span>Todo se guarda <b className="text-snow">solo en tu dispositivo</b> — sin cuentas ni rastreos.</span></li>
       </ul>
+      <div role="group" aria-label="Tu país">
+        <p className="text-sm font-bold text-snow">¿En qué país estás?</p>
+        <p className="mb-3 mt-1 text-xs leading-relaxed text-fog">Para enseñarte sus estrenos, dónde ver cada título y cómo se llama allí.</p>
+        <CountryChips options={options} value={code} onPick={pick} center />
+      </div>
       <button
-        onClick={onEnter}
+        onClick={() => onEnter(code)}
         className="rounded-full bg-brass px-8 py-3.5 text-base font-bold text-ink shadow-lg shadow-brass/30 transition-transform active:scale-95"
       >
         Entrar a la sala 🎟️
@@ -344,6 +356,7 @@ function Welcome({ onEnter, onRecover }) {
           <CloudDownload size={15} className="text-mint" /> ¿Ya usabas Butaca? Recupera tu copia
         </button>
       )}
+    </div>
     </div>
   );
 }
@@ -1544,7 +1557,7 @@ function SeenRow({ item, onSeen }) {
    opiniones en español hay. */
 function Reviews({ item, reviews }) {
   const [open, setOpen] = useState(null); // índice de la reseña desplegada
-  const filmaffinity = `https://www.filmaffinity.com/es/search.php?stext=${encodeURIComponent(item.title)}`;
+  const filmaffinity = `https://www.filmaffinity.com/${filmaffinityEdition()}/search.php?stext=${encodeURIComponent(item.title)}`;
   return (
     <section aria-label="Opiniones">
       <div className="mb-2 flex items-baseline justify-between">
@@ -1711,11 +1724,15 @@ function DetailSheet({ item, preview = false, alerts, extras, update, onApplyUpd
             </div>
           )}
 
-          {extras?.providers?.length > 0 && (
+          {(extras?.providers?.length > 0 || extras?.also?.providers.length > 0) && (
             <p className="flex flex-wrap items-center gap-1.5 text-xs text-fog">
-              <Clapperboard size={13} className="shrink-0 text-brass" /> En streaming:
-              {extras.providers.map((n) => (
-                <span key={n} className="rounded-full bg-panel2 px-2.5 py-1 font-semibold text-snow ring-1 ring-line">{n}</span>
+              {[["", extras.providers], [extras.also?.code, extras.also?.providers]].filter(([, l]) => l?.length).map(([code, l]) => (
+                <span key={code} className="flex w-full flex-wrap items-center gap-1.5">
+                  <Clapperboard size={13} className="shrink-0 text-brass" /> En streaming{code ? ` en ${countryName(code)}` : ""}:
+                  {l.map((n) => (
+                    <span key={n} className="rounded-full bg-panel2 px-2.5 py-1 font-semibold text-snow ring-1 ring-line">{n}</span>
+                  ))}
+                </span>
               ))}
               <a href="https://www.justwatch.com/" target="_blank" rel="noreferrer" className="ml-0.5 inline-flex items-center gap-1 text-fog/50">
                 <span>· datos de</span>
@@ -2020,7 +2037,7 @@ function AddSheet({ lib, tmdbKey, onClose, onAdd, onPreview }) {
   }, [q, tmdbKey]);
 
   const inLib = (c) => lib.find((i) => sameItem(i, c));
-  const pool = online ?? catalog.filter((c) => c.title.toLowerCase().includes(q.trim().toLowerCase()));
+  const pool = online ?? catalogFor(titlesAre()).filter((c) => c.title.toLowerCase().includes(q.trim().toLowerCase()));
   const results = pool.filter((c) => filter === "all" || c.type === filter);
 
   return (
@@ -2218,9 +2235,11 @@ function NewsRow({ ev, badge, badgeCls, owned, bell, onOpen }) {
           {badge && <span className={`rounded-full px-2 py-0.5 font-bold ring-1 ${badgeCls}`}>{badge}</span>}
           {/* si no caben junto a la temporada, bajan los dos juntos */}
           <span className="flex min-w-0 max-w-full items-center gap-x-1.5 whitespace-nowrap">
-            {platformFirst && <span className="truncate font-semibold text-snow">{ev.provider}</span>}
+            {platformFirst && <span className="truncate font-semibold text-snow">{ev.provider}{ev.place && <> <span role="img" aria-label={`en ${countryName(ev.place)}`}>{countryFlag(ev.place)}</span></>}</span>}
             {when && <span className={`shrink-0 ${when === "Hoy" ? "font-bold text-mint" : ""}`}>{platformFirst ? `· ${when}` : when}</span>}
             {ev.provider && !platformFirst && <span className="truncate">{when ? "· " : ""}{ev.provider}</span>}
+            {/* no se estrena en tu país, sino en el que has sumado: que se vea */}
+            {ev.place && !platformFirst && <span className="truncate font-semibold text-snow">· {countryFlag(ev.place)} {countryName(ev.place)}</span>}
           </span>
         </span>
       </span>
@@ -2239,37 +2258,88 @@ function NewsSection({ title, hint, children, count }) {
   if (count === 0) return null;
   return (
     <section className="mt-5" aria-label={title}>
-      <div className="mb-2 flex items-baseline justify-between">
-        <h3 className="text-base font-bold text-snow">{title}</h3>
-        {hint && <span className="text-[11px] text-fog/60">{hint}</span>}
+      <div className="mb-2 flex items-baseline justify-between gap-3">
+        <h3 className="shrink-0 text-base font-bold text-snow">{title}</h3>
+        {hint && <span className="min-w-0 truncate text-[11px] text-fog/60">{hint}</span>}
       </div>
       <div className="grid grid-cols-1 gap-2 tab:grid-cols-2">{children}</div>
     </section>
   );
 }
 
-/** «🇦🇷 Argentina ⌄»: la lista la pone el sistema (select nativo, invisible encima). */
-function CountryPicker({ country, onChange, className = "" }) {
+/** La lista entera de países, invisible encima de lo que se toca: la pinta el sistema. */
+function CountrySelect({ value, onChange, label, none, except }) {
   return (
-    <span className={`relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-white/5 font-bold text-snow ring-1 ring-line focus-within:ring-brass ${className}`}>
-      <span aria-hidden="true">{countryFlag(country)}</span> {countryName(country)} <ChevronDown size={13} className="text-fog" />
-      <select
-        aria-label="Tu país"
-        value={country}
-        onChange={(e) => onChange(e.target.value)}
-        className="absolute inset-0 h-full w-full cursor-pointer appearance-none bg-panel text-base text-snow opacity-0"
-      >
-        {COUNTRY_GROUPS.map(([label, list]) => (
-          <optgroup key={label} label={label}>
-            {Object.entries(list).map(([code, name]) => <option key={code} value={code}>{countryFlag(code)} {name}</option>)}
-          </optgroup>
-        ))}
-      </select>
+    <select
+      aria-label={label}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="absolute inset-0 h-full w-full cursor-pointer appearance-none bg-panel text-base text-snow opacity-0"
+    >
+      {none && <option value="">{none}</option>}
+      {COUNTRY_GROUPS.map(([group, list]) => (
+        <optgroup key={group} label={group}>
+          {Object.entries(list).filter(([code]) => code !== except).map(([code, name]) => <option key={code} value={code}>{countryFlag(code)} {name}</option>)}
+        </optgroup>
+      ))}
+    </select>
+  );
+}
+
+/** «🇦🇷 Argentina ⌄». Con `also`, el país que se suma al tuyo: «＋ Sumar otro». */
+function CountryPicker({ country, onChange, also = false, except, className = "" }) {
+  return (
+    <span className={`relative inline-flex min-w-0 max-w-full items-center gap-1.5 whitespace-nowrap rounded-full bg-white/5 font-bold ring-1 ring-line focus-within:ring-brass ${country ? "text-snow" : "text-brass"} ${className}`}>
+      {country
+        ? <><span aria-hidden="true">{countryFlag(country)}</span> <span className="truncate">{countryName(country)}</span> <ChevronDown size={13} className="shrink-0 text-fog" /></>
+        : <><Plus size={13} className="shrink-0" /> Sumar otro</>}
+      <CountrySelect value={country} onChange={onChange} except={except} label={also ? "Sumar otro país" : "Tu país"} none={also ? "Ninguno, solo el mío" : null} />
     </span>
   );
 }
 
-function NewsView({ lib, tmdbKey, alerts, country, onCountry, onOpen, onClose }) {
+/** Los países más probables a un toque y, al final, «Otro país» con la lista entera. */
+function CountryChips({ options, value, onPick, other = "Otro país", except, center = false }) {
+  const chip = "inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-bold ring-1 transition-transform active:scale-95";
+  return (
+    <div className={`flex flex-wrap gap-2 ${center ? "justify-center" : ""}`}>
+      {options.map((code) => (
+        <button
+          key={code}
+          aria-pressed={value ? code === value : undefined}
+          onClick={() => onPick(code)}
+          className={`${chip} ${code === value ? "bg-brass text-ink ring-brass" : "bg-white/5 text-snow ring-line"}`}
+        >
+          <span aria-hidden="true">{countryFlag(code)}</span> {countryName(code)}
+        </button>
+      ))}
+      <span className={`${chip} relative bg-white/5 text-fog ring-line focus-within:ring-brass`}>
+        <Globe size={14} /> {other}
+        <CountrySelect value="" onChange={(code) => code && onPick(code)} label={other} none="Elige un país" except={except} />
+      </span>
+    </div>
+  );
+}
+
+/** A quien ya usaba la app (hasta la 1.17 era solo de España) y no parece estar en España. */
+function CountryAsk({ onPick, onClose }) {
+  useBackLayer(true, onClose);
+  return (
+    <div className="fixed inset-0 z-[62] flex items-end justify-center tab:items-center" role="dialog" aria-modal="true" aria-label="Tu país">
+      <button className="absolute inset-0 bg-black/60 backdrop-blur-sm animate-fadein" onClick={onClose} aria-label="Ahora no" />
+      <div className="animate-sheet relative w-full max-w-md rounded-t-[28px] bg-panel p-6 pb-[max(env(safe-area-inset-bottom),28px)] ring-1 ring-line tab:rounded-[28px]">
+        <p className="text-3xl" aria-hidden="true">🌎</p>
+        <h2 className="mt-2 text-xl font-extrabold tracking-tight text-snow">¿En qué país estás?</h2>
+        <p className="mb-4 mt-1.5 text-sm leading-relaxed text-fog">
+          Butaca ya no es solo de España: verás los estrenos de tu país, dónde ver cada título y cómo se llama allí.
+        </p>
+        <CountryChips options={countryOptions()} onPick={onPick} />
+      </div>
+    </div>
+  );
+}
+
+function NewsView({ lib, tmdbKey, alerts, country, also, onCountry, onAlso, onOpen, onClose }) {
   useBackLayer(true, onClose);
   const [tab, setTab] = useState("series");
   const [news, setNews] = useState(null);     // null = cargando
@@ -2286,7 +2356,7 @@ function NewsView({ lib, tmdbKey, alerts, country, onCountry, onOpen, onClose })
     fetchMyEpisodes(lib, tmdbKey).then((e) => alive && setMine(e)).catch(() => alive && setMine([]));
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tmdbKey, country]);
+  }, [tmdbKey, country, also]);
   const pickCountry = (code) => { setGuess(false); onCountry(code); };
 
   const ownedOf = (item) => lib.find((i) => sameItem(i, item));
@@ -2319,6 +2389,7 @@ function NewsView({ lib, tmdbKey, alerts, country, onCountry, onOpen, onClose })
     const on = alertWorthy(ev, now);
     return row(ev, i, { text, cls: b.cls }, null, alerts?.on ? { on, onToggle: () => alerts.set(now, !on) } : null);
   };
+  const here = (what) => (also ? `${what} ${countryFlag(country)} + ${countryFlag(also)}` : `${what} en ${countryName(country)}`).trim();
   const loading = (
     <div className="mt-5 space-y-2" aria-label="Cargando">
       {Array.from({ length: 4 }, (_, i) => <div key={i} className="h-[84px] animate-pulse rounded-2xl bg-panel" />)}
@@ -2334,13 +2405,20 @@ function NewsView({ lib, tmdbKey, alerts, country, onCountry, onOpen, onClose })
             <X size={18} />
           </button>
         </div>
-        <p className="mt-1.5 flex items-center gap-2 text-xs text-fog">
-          Lo que se estrena en <CountryPicker country={country} onChange={pickCountry} className="px-3 py-1.5 text-xs" />
-        </p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-fog">
+          <span>Estrenos en</span>
+          <CountryPicker country={country} onChange={pickCountry} className="px-3 py-1.5 text-xs" />
+          {(also || country !== "ES") && (
+            <span className="inline-flex min-w-0 max-w-full items-center gap-2">
+              {also && "y"}
+              <CountryPicker also country={also} except={country} onChange={onAlso} className="px-3 py-1.5 text-xs" />
+            </span>
+          )}
+        </div>
         {guess && (
           <div className="mt-3 flex items-center gap-3 rounded-2xl bg-brass/10 p-3 ring-1 ring-brass/25" role="note">
             <p className="min-w-0 flex-1 text-xs leading-relaxed text-fog">
-              Hemos puesto <b className="text-snow">{countryName(country)}</b> por la hora de tu móvil. Si no es tu país, cámbialo aquí arriba.
+              Hemos puesto <b className="text-snow">{countryName(country)}</b> por la zona horaria de tu móvil. Si no es tu país, cámbialo aquí arriba.
             </p>
             <button onClick={() => pickCountry(country)} className="shrink-0 rounded-full bg-brass px-3 py-1.5 text-xs font-bold text-ink">Está bien</button>
           </div>
@@ -2390,7 +2468,7 @@ function NewsView({ lib, tmdbKey, alerts, country, onCountry, onOpen, onClose })
           </p>
         ) : !news ? loading : tab === "series" ? (
           <>
-            <NewsSection title="Estrenos de estos días" hint="series y temporadas nuevas" count={seriesWeek.length}>
+            <NewsSection title="Estrenos de estos días" hint="series y temporadas" count={seriesWeek.length}>
               {seriesWeek.map(seriesRow)}
             </NewsSection>
             <NewsSection title="Próximamente" hint="próximas semanas" count={seriesSoon.length}>
@@ -2402,15 +2480,24 @@ function NewsView({ lib, tmdbKey, alerts, country, onCountry, onOpen, onClose })
           </>
         ) : (
           <>
-            <NewsSection title="En cines" hint={`estrenos en ${countryName(country)}`} count={news.movies.cinema.length}>
+            <NewsSection title="En cines" hint={here("estrenos")} count={news.movies.cinema.length}>
               {news.movies.cinema.map((ev, i) => row(ev, i, { text: "Cines", cls: "bg-brass/15 text-brass2 ring-brass/30" }))}
             </NewsSection>
-            <NewsSection title="Nuevas en plataformas" hint={`suscripción en ${countryName(country)}`} count={news.movies.streaming.length}>
+            <NewsSection title="Nuevas en plataformas" hint={here("suscripción")} count={news.movies.streaming.length}>
               {news.movies.streaming.map((ev, i) => row(ev, i, { text: "Streaming", cls: "bg-mint/15 text-mint ring-mint/30" }))}
             </NewsSection>
-            <NewsSection title="Próximamente en cines" count={news.movies.soon.length}>
+            <NewsSection title="Próximamente en cines" hint={also ? here("") : null} count={news.movies.soon.length}>
               {news.movies.soon.map((ev, i) => row(ev, i, { text: "Cines", cls: "bg-white/5 text-snow ring-line" }))}
             </NewsSection>
+            {news.movies.few && !also && (
+              <div className="mt-5 rounded-2xl bg-brass/10 p-4 ring-1 ring-brass/25" role="group" aria-label="Sumar otro país">
+                <p className="text-sm font-bold text-snow">De {countryName(country)} hay pocos estrenos apuntados</p>
+                <p className="mb-3 mt-1 text-xs leading-relaxed text-fog">
+                  ¿Los juntamos con los de otro país? Los tuyos van siempre primero, y en los demás dice de dónde son.
+                </p>
+                <CountryChips options={richerCountries(country)} onPick={onAlso} other="Otro" except={country} />
+              </div>
+            )}
             {/* países con pocos estrenos apuntados en TMDB: que la pantalla no se quede vacía */}
             <NewsSection title="Estrenos internacionales" hint={`sin fecha en ${countryName(country)}`} count={news.movies.world?.length || 0}>
               {news.movies.world?.map((ev, i) => row(ev, i, { text: "Internacional", cls: "bg-white/5 text-snow ring-line" }))}
@@ -2936,7 +3023,7 @@ function SeenReview({ lib, onSave, onClose }) {
   );
 }
 
-function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImport, onReview, recap, alerts, country, onCountry, drive, onTour }) {
+function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImport, onReview, recap, alerts, country, also, onCountry, onAlso, drive, onTour }) {
   const [draft, setDraft] = useState(tmdbKey);
   const [editKey, setEditKey] = useState(!tmdbKey); // con clave puesta, el bloque se pliega
   // Con clave integrada en el build no hay nada que configurar: se oculta todo el bloque.
@@ -3126,12 +3213,18 @@ function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImp
         </div>
       )}
 
-      <div className="mt-3 flex items-center gap-3 rounded-3xl bg-panel p-4 ring-1 ring-line">
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-2 text-sm font-bold text-snow"><Globe size={15} className="text-brass" /> Tu país</p>
-          <p className="mt-1 text-xs leading-relaxed text-fog">Para enseñarte sus estrenos y dónde ver cada título.</p>
+      <div className="mt-3 rounded-3xl bg-panel p-4 ring-1 ring-line">
+        <p className="flex items-center gap-2 text-sm font-bold text-snow"><Globe size={15} className="text-brass" /> Tu país</p>
+        <p className="mb-3 mt-1 text-xs leading-relaxed text-fog">
+          De él salen los estrenos, dónde ver cada título y cómo se llama. Si allí hay pocos estrenos, puedes sumar los de otro país.
+        </p>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-fog">
+          <CountryPicker country={country} onChange={onCountry} className="px-3 py-2 text-xs" />
+          <span className="inline-flex min-w-0 max-w-full items-center gap-2">
+            {also && "y"}
+            <CountryPicker also country={also} except={country} onChange={onAlso} className="px-3 py-2 text-xs" />
+          </span>
         </div>
-        <CountryPicker country={country} onChange={onCountry} className="px-3 py-2 text-xs" />
       </div>
 
       <button
@@ -3280,7 +3373,9 @@ export default function App() {
   const [quickStart, setQuickStart] = useState(false); // primeros pasos: «¿Qué has visto ya?»
   const [club, setClub] = useState(null);              // Videoclub: { start: "movie" | "series" | null }
   const [newsOpen, setNewsOpen] = useState(false);     // Novedades: estrenos de series y pelis
-  const [country, setCountryNow] = useState(getCountry); // el de las plataformas y los estrenos
+  const [country, setCountryNow] = useState(getCountry); // el de los estrenos, las plataformas y los títulos
+  const [also, setAlsoNow] = useState(getAlso);         // y el que has sumado, si has sumado alguno
+  const [askCountry, setAskCountry] = useState(() => !(welcome && lib.length === 0) && shouldAskCountry());
   const [alertsOn, setAlertsOn] = useState(alertsEnabled); // avisos de capítulos (Android)
   const [reviewOpen, setReviewOpen] = useState(false); // repaso de vistas dudosas
   const [recapOpen, setRecapOpen] = useState(false);   // Tu año en Butaca
@@ -3368,8 +3463,9 @@ export default function App() {
     if (!it?.tmdbId || !tmdbKey) return;
     const k = `${it.type}:${it.tmdbId}`;
     if (k in extras) return;
+    const scope = countryScope();
     fetchExtras(it, tmdbKey)
-      .then((data) => data && setExtras((p) => ({ ...p, [k]: data })))
+      .then((data) => data && scope === countryScope() && setExtras((p) => ({ ...p, [k]: data })))
       .catch(() => { /* sin red: la ficha funciona igual */ });
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3438,13 +3534,35 @@ export default function App() {
     }).then((f) => { if (alive) off = f; else f(); });
     return () => { alive = false; off(); };
   }, []);
-  const changeCountry = (code) => {
+  const changeCountry = (code, { quiet = false } = {}) => {
     setCountry(code);
     if (code === country) return;
     setCountryNow(code);
+    setAlsoNow(getAlso());
     setExtras({}); // lo que se sabía de «dónde verla» era de otro país
-    say(`${countryFlag(code)} Ahora, estrenos y plataformas de ${countryName(code)}`);
+    if (!quiet) say(`${countryFlag(code)} Ahora, estrenos y plataformas de ${countryName(code)}`);
   };
+  const changeAlso = (code) => {
+    setAlso(code);
+    setAlsoNow(getAlso());
+    setExtras({});
+    say(code ? `${countryFlag(country)} + ${countryFlag(code)} Sumados los estrenos de ${countryName(code)}` : `${countryFlag(country)} Solo los estrenos de ${countryName(country)}`);
+  };
+  /* Los títulos de tu videoteca, como se llaman en tu país (los de la 1.17 eran los de España).
+     Sin prisa y por detrás; si se corta, sigue la próxima vez. */
+  const titling = useRef(0);
+  const oldTitles = lib.some(needsLocalTitle);
+  useEffect(() => {
+    if (!tmdbKey || !oldTitles || askCountry) return;
+    const run = ++titling.current;
+    const spanish = titlesAre();
+    localTitles(libRef.current, tmdbKey, (changes) => {
+      setLib((L) => L.map((i) => (changes.has(i.id) ? { ...i, img: i.img || posters[posterKey(i)], ...changes.get(i.id) } : i)));
+    }, () => run === titling.current && titlesAre() === spanish).then((n) => {
+      if (n) say(`🎬 ${plural(n, "título", "títulos")} de tu videoteca, ya con el nombre de ${spanish === "MX" ? "Latinoamérica" : "España"}`, 4000);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tmdbKey, country, oldTitles, askCountry]);
   const toggleAlerts = async () => {
     if (alertsOn) {
       await disableAlerts();
@@ -3837,7 +3955,7 @@ export default function App() {
     setDeckQuota(loadDeckQuota()); // por si la tanda de 12 h expiró desde el arranque
     decided.current = new Set(); // lo decidido ya está en la videoteca a estas alturas
     setLastDeck(null);           // el deshacer no cruza de una tanda a otra
-    setDeck({ cards: notOwned(catalog), page: 0 });
+    setDeck({ cards: notOwned(catalogFor(titlesAre())), page: 0 });
     if (tmdbKey && !deckLoading.current) {
       deckLoading.current = true;
       setDeckBusy(true);
@@ -4066,6 +4184,7 @@ export default function App() {
     setTourPending(false);
     keepSaving();
     setWelcome(false);
+    setAskCountry(shouldAskCountry()); // se ha saltado la bienvenida, donde se elige
     setQuickStart(false);
     setDriveOpen(false);
     setTab("home");
@@ -4125,7 +4244,7 @@ export default function App() {
             onOpen={setDetailId} onAdvance={advance} onResume={(it) => setStatus(it, "watching")} onRateMany={rateMany} onClub={() => setClub({ start: tab })} />
         )}
         {tab === "stats" && (
-          <StatsView lib={lib} activity={activity} tmdbKey={tmdbKey} country={country} onCountry={changeCountry} onSaveKey={saveKey} onReset={resetData}
+          <StatsView lib={lib} activity={activity} tmdbKey={tmdbKey} country={country} also={also} onCountry={changeCountry} onAlso={changeAlso} onSaveKey={saveKey} onReset={resetData}
             onExport={exportData} onImport={importData} onReview={() => setReviewOpen(true)}
             recap={recapCard} alerts={tmdbKey ? alerts : null} drive={drive} onTour={() => setTour("again")} />
         )}
@@ -4163,7 +4282,7 @@ export default function App() {
           onClose={() => setClub(null)} />
       )}
       {newsOpen && (
-        <NewsView lib={lib} tmdbKey={tmdbKey} alerts={alerts} country={country} onCountry={changeCountry} onOpen={openFromSearch} onClose={() => setNewsOpen(false)} />
+        <NewsView lib={lib} tmdbKey={tmdbKey} alerts={alerts} country={country} also={also} onCountry={changeCountry} onAlso={changeAlso} onOpen={openFromSearch} onClose={() => setNewsOpen(false)} />
       )}
       {detail && (
         <DetailSheet
@@ -4205,11 +4324,19 @@ export default function App() {
       )}
 
       {welcome && lib.length === 0 && (
-        <Welcome onRecover={driveSupported() ? () => setDriveOpen(true) : null} onEnter={() => {
+        <Welcome onRecover={driveSupported() ? () => setDriveOpen(true) : null} onEnter={(code) => {
           try { localStorage.setItem(WELCOME_KEY, "1"); } catch { /* nada */ }
+          changeCountry(code, { quiet: true });
           setWelcome(false);
           setTour("first");
         }} />
+      )}
+
+      {askCountry && !(welcome && lib.length === 0) && (
+        <CountryAsk
+          onPick={(code) => { setAskCountry(false); changeCountry(code); }}
+          onClose={() => { countryAsked(); setAskCountry(false); }}
+        />
       )}
 
       {tour && (

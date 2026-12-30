@@ -7,6 +7,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Dices, FileText, Play, RotateCw, Star, X } from "lucide-react";
 import { useBackLayer } from "./back.js";
+import { countryName } from "./country.js";
 
 /* ---------- qué va en cada estantería ---------- */
 
@@ -252,6 +253,7 @@ export default function Videoclub({ lib, start, kit, onTake, onSheet, onAdd, onC
         )}
       </div>
 
+      <div className="vc-sky" aria-hidden />
       {held?.length > 0 && (
         <Hand name={hand.name} list={held} at={hand.at} from={hand.from} stock={stock} kit={kit}
           onTake={onTake} onSheet={onSheet} onClose={() => setHand(null)} />
@@ -564,7 +566,8 @@ function BackCover({ item, src, info }) {
   const rows = [
     [item.type === "movie" ? "Dirige" : "De", info?.director],
     ["Con", info?.cast?.slice(0, 3).join(", ")],
-    ["En", info?.providers?.slice(0, 2).join(" y ")],
+    ["En", info?.providers?.slice(0, 2).join(" y ")
+      || (info?.also?.providers.length ? `${info.also.providers.slice(0, 2).join(" y ")} (${countryName(info.also.code)})` : "")],
   ].filter(([, v]) => v);
   const bars = Array.from({ length: 34 }, (_, i) => 1 + Math.floor(hash(`${item.title}${i}`) * 3));
   return (

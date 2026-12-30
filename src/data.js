@@ -126,3 +126,7 @@ export const catalog = [
   { type: "series", title: "Shōgun", year: 2024, genre: "Drama histórico", poster: { from: "#9f1239", to: "#18181b", emoji: "⚔️" }, synopsis: "Japón, 1600: un marinero inglés naufraga en medio de la lucha por el poder entre señores feudales. Política, honor y traducción como arma en la corte de Toranaga.", seasons: [{ eps: 10, watched: 0 }] },
   { type: "movie", title: "Coherence", year: 2013, genre: "Sci-Fi · Misterio", runtime: 89, poster: { from: "#5b21b6", to: "#0f0a1e", emoji: "☄️" }, synopsis: "Durante una cena entre amigos, el paso de un cometa empieza a duplicar realidades. Sci-fi de salón, rodada con cuatro duros y capaz de retorcerte el cerebro." },
 ];
+
+/** Los del catálogo local que en Latinoamérica se llaman de otra manera. */
+const LATIN = { "Dune: Parte Dos": "Duna: Parte dos", Perdidos: "Lost" };
+export const catalogFor = (spanish) => (spanish === "MX" ? catalog.map((c) => (LATIN[c.title] ? { ...c, title: LATIN[c.title] } : c)) : catalog);

@@ -83,3 +83,17 @@ lo que admite Google (el lado largo no puede pasar del doble del corto).
 Los carteles son de sus distribuidoras: si Google o alguna lo pidiera, hay que cambiarlos. En
 `plan-b/` están las 8 de teléfono con pelis y series inventadas (faltarían las de tablet y el
 gráfico de funciones).
+
+## Textos de la 1.18
+
+Notas de la versión (caben en el límite de 500 caracteres):
+
+```
+🌎 Butaca ya no es solo de España: elige tu país y verás sus estrenos, dónde ver cada título y cómo se llama allí.
+➕ ¿Pocos estrenos en tu país? Súmale los de otro.
+🔔 Los avisos de capítulos ya no se pierden si abres la app esa misma mañana.
+🎬 Y pequeños arreglos en la bienvenida, Novedades y el Videoclub.
+```
+
+La descripción larga de arriba ya dice «de tu país» en vez de «en España»: cámbiala en Play
+Console cuando la 1.18 esté publicada, no antes.
