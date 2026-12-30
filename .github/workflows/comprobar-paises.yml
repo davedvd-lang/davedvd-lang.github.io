@@ -1,0 +1,23 @@
+# TEMPORAL: comprueba con datos reales de TMDB los países y títulos de la 1.18. No publica nada.
+name: Comprobar países
+
+on:
+  push:
+    branches: [ claude/movie-tinder-freeze-bug-ugkv4m ]
+    paths: [ tools/comprobar-paises.mjs, .github/workflows/comprobar-paises.yml ]
+
+permissions:
+  contents: read
+
+jobs:
+  comprobar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/comprobar-paises.mjs
+        env:
+          BUTACA_TMDB_KEY: ${{ secrets.BUTACA_TMDB_KEY }}
