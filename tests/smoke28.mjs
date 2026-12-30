@@ -138,7 +138,7 @@ await page.reload();
 await page.waitForTimeout(700);
 ok("1. en Hoy, el botón «🗓️ Novedades»", (await page.getByText("🗓️ Novedades").count()) === 1);
 await page.getByText("🗓️ Novedades").click();
-await page.getByRole("region", { name: "Estrenos de esta semana" }).waitFor();
+await page.getByRole("region", { name: "Estrenos de estos días" }).waitFor();
 await page.waitForTimeout(200);
 const dlg = page.getByRole("dialog", { name: "Novedades" });
 ok("   se abre la pantalla de Novedades", (await dlg.count()) === 1);
@@ -156,7 +156,7 @@ ok("   The Bear (vista) también vuelve: «Vuelve · T4»", t.replace(/\s/g, "")
 ok("   Dark (terminada) no sale", !t.includes("Dark"));
 ok("   ni las que no te interesan", !/Harry|Descartada/.test(t));
 
-const semana = dlg.getByRole("region", { name: "Estrenos de esta semana" });
+const semana = dlg.getByRole("region", { name: "Estrenos de estos días" });
 const s = ((await semana.textContent()) || "").replace(/\s/g, "");
 ok("   Esta semana: «Materia oscura · Serie nueva · Apple TV+ · sáb 19»", s.includes("MateriaoscuraSerienuevaAppleTV+·sáb19"));
 ok("   The Bear: «Temporada 4 · Disney+ · mar 15», sin que la tapen 58 culebrones, y marcada como tuya", s.includes("TheBearTemporada4Disney+·mar15") && /TheBear.*Vista/.test(s));

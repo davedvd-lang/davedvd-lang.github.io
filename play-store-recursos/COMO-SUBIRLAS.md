@@ -33,7 +33,7 @@ Tus pelis y series por ver, en estanterías. Coge una caja, dale la vuelta para 
 Marca el siguiente capítulo desde la pantalla de inicio. Butaca recuerda por dónde vas en cada serie, temporada a temporada.
 
 🗓️ Que no se te pase nada
-En Novedades tienes los estrenos de series y pelis en España, en cines y en plataformas, y lo nuevo de tus series. Si quieres, te avisa el día que sale un capítulo: tú eliges de qué series.
+En Novedades tienes los estrenos de series y pelis de tu país, en cines y en plataformas, y lo nuevo de tus series. Si quieres, te avisa el día que sale un capítulo: tú eliges de qué series.
 
 🔥 ¿No sabes qué ver?
 Abre Descubrir y desliza: no me interesa, por ver, vista u otro día. Y si no te decides, pulsa «Sorpréndeme» y Butaca elige por ti entre tus pendientes.
@@ -42,7 +42,7 @@ Abre Descubrir y desliza: no me interesa, por ver, vista u otro día. Y si no te
 Pon nota con estrellas, escribe notas privadas y ordena lo que has visto de mejor a peor.
 
 🎞️ Todo en la ficha
-Sinopsis, reparto, tráiler, dónde verla en España y opiniones en español. En las series, cuándo sale el próximo capítulo.
+Sinopsis, reparto, tráiler, dónde verla en tu país y opiniones en español. En las series, cuándo sale el próximo capítulo.
 
 ✨ Tu año en Butaca
 Tu peli y tu serie del año, tus géneros y tus rachas, con una imagen lista para compartir.

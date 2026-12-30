@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDownAZ, Ban, Bell, BellOff, CalendarDays, Check, ChevronRight, Clapperboard, Clock3, Dices,
+  ArrowDownAZ, Ban, Bell, BellOff, CalendarDays, Check, ChevronDown, ChevronRight, Clapperboard, Clock3, Dices,
   CloudDownload, CloudUpload, Download, Film, Flame, Globe, History, Home, KeyRound, Pause, Play, Plus, Popcorn,
   Repeat, RotateCcw, Search, Share2, Sparkles, Star, StickyNote, ThumbsDown, Timer,
   Trash2, Tv, Upload, X,
@@ -17,6 +17,7 @@ import { isNative, saveBlob } from "./native.js";
 import { useBackLayer } from "./back.js";
 import { alertScope, alertsEnabled, alertsSupported, alertWorthy, cancelSeriesAlerts, disableAlerts, enableAlerts, onAlertTap, syncAlerts } from "./alerts.js";
 import { disableDrive, driveLate, driveState, driveSupported, enableDrive, keepSaving, listDriveCopies, onDriveState, readDriveCopy, saveIfDue, saveToDrive } from "./drive.js";
+import { COUNTRY_GROUPS, countryFlag, countryIsGuess, countryName, getCountry, setCountry } from "./country.js";
 import Videoclub from "./videoclub.jsx";
 import { backupEnabled, mirrorStatus, onMirrorStatus, scheduleMirror, takeRestoredCount } from "./backup.js";
 
@@ -2219,7 +2220,7 @@ function NewsRow({ ev, badge, badgeCls, owned, bell, onOpen }) {
           <span className="flex min-w-0 max-w-full items-center gap-x-1.5 whitespace-nowrap">
             {platformFirst && <span className="truncate font-semibold text-snow">{ev.provider}</span>}
             {when && <span className={`shrink-0 ${when === "Hoy" ? "font-bold text-mint" : ""}`}>{platformFirst ? `· ${when}` : when}</span>}
-            {ev.provider && !platformFirst && <span className="truncate">· {ev.provider}</span>}
+            {ev.provider && !platformFirst && <span className="truncate">{when ? "· " : ""}{ev.provider}</span>}
           </span>
         </span>
       </span>
@@ -2247,20 +2248,46 @@ function NewsSection({ title, hint, children, count }) {
   );
 }
 
-function NewsView({ lib, tmdbKey, alerts, onOpen, onClose }) {
+/** «🇦🇷 Argentina ⌄»: la lista la pone el sistema (select nativo, invisible encima). */
+function CountryPicker({ country, onChange, className = "" }) {
+  return (
+    <span className={`relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-white/5 font-bold text-snow ring-1 ring-line focus-within:ring-brass ${className}`}>
+      <span aria-hidden="true">{countryFlag(country)}</span> {countryName(country)} <ChevronDown size={13} className="text-fog" />
+      <select
+        aria-label="Tu país"
+        value={country}
+        onChange={(e) => onChange(e.target.value)}
+        className="absolute inset-0 h-full w-full cursor-pointer appearance-none bg-panel text-base text-snow opacity-0"
+      >
+        {COUNTRY_GROUPS.map(([label, list]) => (
+          <optgroup key={label} label={label}>
+            {Object.entries(list).map(([code, name]) => <option key={code} value={code}>{countryFlag(code)} {name}</option>)}
+          </optgroup>
+        ))}
+      </select>
+    </span>
+  );
+}
+
+function NewsView({ lib, tmdbKey, alerts, country, onCountry, onOpen, onClose }) {
   useBackLayer(true, onClose);
   const [tab, setTab] = useState("series");
   const [news, setNews] = useState(null);     // null = cargando
   const [failed, setFailed] = useState(false);
   const [mine, setMine] = useState(null);
+  const [guess, setGuess] = useState(countryIsGuess);
 
   useEffect(() => {
     let alive = true;
+    setNews(null);
+    setMine(null);
+    setFailed(false);
     fetchNews(tmdbKey).then((d) => alive && setNews(d)).catch(() => alive && setFailed(true));
     fetchMyEpisodes(lib, tmdbKey).then((e) => alive && setMine(e)).catch(() => alive && setMine([]));
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tmdbKey]);
+  }, [tmdbKey, country]);
+  const pickCountry = (code) => { setGuess(false); onCountry(code); };
 
   const ownedOf = (item) => lib.find((i) => sameItem(i, item));
   const week = dayFromToday(7);
@@ -2307,7 +2334,17 @@ function NewsView({ lib, tmdbKey, alerts, onOpen, onClose }) {
             <X size={18} />
           </button>
         </div>
-        <p className="mt-1 text-xs text-fog">Lo que se estrena en España · toca uno para ver su ficha</p>
+        <p className="mt-1.5 flex items-center gap-2 text-xs text-fog">
+          Lo que se estrena en <CountryPicker country={country} onChange={pickCountry} className="px-3 py-1.5 text-xs" />
+        </p>
+        {guess && (
+          <div className="mt-3 flex items-center gap-3 rounded-2xl bg-brass/10 p-3 ring-1 ring-brass/25" role="note">
+            <p className="min-w-0 flex-1 text-xs leading-relaxed text-fog">
+              Hemos puesto <b className="text-snow">{countryName(country)}</b> por la hora de tu móvil. Si no es tu país, cámbialo aquí arriba.
+            </p>
+            <button onClick={() => pickCountry(country)} className="shrink-0 rounded-full bg-brass px-3 py-1.5 text-xs font-bold text-ink">Está bien</button>
+          </div>
+        )}
         <div className="mt-3 flex gap-2" role="tablist">
           {[["series", "Series"], ["movies", "Pelis"]].map(([t, label]) => (
             <button
@@ -2353,28 +2390,32 @@ function NewsView({ lib, tmdbKey, alerts, onOpen, onClose }) {
           </p>
         ) : !news ? loading : tab === "series" ? (
           <>
-            <NewsSection title="Estrenos de esta semana" hint="series y temporadas nuevas" count={seriesWeek.length}>
+            <NewsSection title="Estrenos de estos días" hint="series y temporadas nuevas" count={seriesWeek.length}>
               {seriesWeek.map(seriesRow)}
             </NewsSection>
             <NewsSection title="Próximamente" hint="próximas semanas" count={seriesSoon.length}>
               {seriesSoon.map(seriesRow)}
             </NewsSection>
             {!seriesWeek.length && !seriesSoon.length && (
-              <p className="mt-8 text-center text-sm text-fog">Esta semana no hay estrenos de series a la vista.</p>
+              <p className="mt-8 text-center text-sm text-fog">Estos días no hay estrenos de series a la vista.</p>
             )}
           </>
         ) : (
           <>
-            <NewsSection title="En cines" hint="estrenos en España" count={news.movies.cinema.length}>
+            <NewsSection title="En cines" hint={`estrenos en ${countryName(country)}`} count={news.movies.cinema.length}>
               {news.movies.cinema.map((ev, i) => row(ev, i, { text: "Cines", cls: "bg-brass/15 text-brass2 ring-brass/30" }))}
             </NewsSection>
-            <NewsSection title="Nuevas en plataformas" hint="suscripción en España" count={news.movies.streaming.length}>
+            <NewsSection title="Nuevas en plataformas" hint={`suscripción en ${countryName(country)}`} count={news.movies.streaming.length}>
               {news.movies.streaming.map((ev, i) => row(ev, i, { text: "Streaming", cls: "bg-mint/15 text-mint ring-mint/30" }))}
             </NewsSection>
             <NewsSection title="Próximamente en cines" count={news.movies.soon.length}>
               {news.movies.soon.map((ev, i) => row(ev, i, { text: "Cines", cls: "bg-white/5 text-snow ring-line" }))}
             </NewsSection>
-            {!news.movies.cinema.length && !news.movies.streaming.length && !news.movies.soon.length && (
+            {/* países con pocos estrenos apuntados en TMDB: que la pantalla no se quede vacía */}
+            <NewsSection title="Estrenos internacionales" hint={`sin fecha en ${countryName(country)}`} count={news.movies.world?.length || 0}>
+              {news.movies.world?.map((ev, i) => row(ev, i, { text: "Internacional", cls: "bg-white/5 text-snow ring-line" }))}
+            </NewsSection>
+            {!news.movies.cinema.length && !news.movies.streaming.length && !news.movies.soon.length && !news.movies.world?.length && (
               <p className="mt-8 text-center text-sm text-fog">Ahora mismo no hay estrenos de pelis que enseñar.</p>
             )}
           </>
@@ -2895,7 +2936,7 @@ function SeenReview({ lib, onSave, onClose }) {
   );
 }
 
-function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImport, onReview, recap, alerts, drive, onTour }) {
+function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImport, onReview, recap, alerts, country, onCountry, drive, onTour }) {
   const [draft, setDraft] = useState(tmdbKey);
   const [editKey, setEditKey] = useState(!tmdbKey); // con clave puesta, el bloque se pliega
   // Con clave integrada en el build no hay nada que configurar: se oculta todo el bloque.
@@ -3036,6 +3077,9 @@ function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImp
         >
           This product uses the TMDB API but is not endorsed or certified by TMDB.
         </p>
+        <p className="text-[10px] leading-relaxed text-fog/60">
+          Plataformas: JustWatch. Algunas carátulas de series: <a href="https://www.tvmaze.com/" target="_blank" rel="noreferrer" className="underline underline-offset-2">TVmaze</a> (CC BY-SA).
+        </p>
       </div>
 
       {/* en tablet, en dos columnas */}
@@ -3081,6 +3125,14 @@ function StatsView({ lib, activity, tmdbKey, onSaveKey, onReset, onExport, onImp
           </button>
         </div>
       )}
+
+      <div className="mt-3 flex items-center gap-3 rounded-3xl bg-panel p-4 ring-1 ring-line">
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-2 text-sm font-bold text-snow"><Globe size={15} className="text-brass" /> Tu país</p>
+          <p className="mt-1 text-xs leading-relaxed text-fog">Para enseñarte sus estrenos y dónde ver cada título.</p>
+        </div>
+        <CountryPicker country={country} onChange={onCountry} className="px-3 py-2 text-xs" />
+      </div>
 
       <button
         onClick={onTour}
@@ -3228,6 +3280,7 @@ export default function App() {
   const [quickStart, setQuickStart] = useState(false); // primeros pasos: «¿Qué has visto ya?»
   const [club, setClub] = useState(null);              // Videoclub: { start: "movie" | "series" | null }
   const [newsOpen, setNewsOpen] = useState(false);     // Novedades: estrenos de series y pelis
+  const [country, setCountryNow] = useState(getCountry); // el de las plataformas y los estrenos
   const [alertsOn, setAlertsOn] = useState(alertsEnabled); // avisos de capítulos (Android)
   const [reviewOpen, setReviewOpen] = useState(false); // repaso de vistas dudosas
   const [recapOpen, setRecapOpen] = useState(false);   // Tu año en Butaca
@@ -3385,6 +3438,13 @@ export default function App() {
     }).then((f) => { if (alive) off = f; else f(); });
     return () => { alive = false; off(); };
   }, []);
+  const changeCountry = (code) => {
+    setCountry(code);
+    if (code === country) return;
+    setCountryNow(code);
+    setExtras({}); // lo que se sabía de «dónde verla» era de otro país
+    say(`${countryFlag(code)} Ahora, estrenos y plataformas de ${countryName(code)}`);
+  };
   const toggleAlerts = async () => {
     if (alertsOn) {
       await disableAlerts();
@@ -4065,7 +4125,7 @@ export default function App() {
             onOpen={setDetailId} onAdvance={advance} onResume={(it) => setStatus(it, "watching")} onRateMany={rateMany} onClub={() => setClub({ start: tab })} />
         )}
         {tab === "stats" && (
-          <StatsView lib={lib} activity={activity} tmdbKey={tmdbKey} onSaveKey={saveKey} onReset={resetData}
+          <StatsView lib={lib} activity={activity} tmdbKey={tmdbKey} country={country} onCountry={changeCountry} onSaveKey={saveKey} onReset={resetData}
             onExport={exportData} onImport={importData} onReview={() => setReviewOpen(true)}
             recap={recapCard} alerts={tmdbKey ? alerts : null} drive={drive} onTour={() => setTour("again")} />
         )}
@@ -4103,7 +4163,7 @@ export default function App() {
           onClose={() => setClub(null)} />
       )}
       {newsOpen && (
-        <NewsView lib={lib} tmdbKey={tmdbKey} alerts={alerts} onOpen={openFromSearch} onClose={() => setNewsOpen(false)} />
+        <NewsView lib={lib} tmdbKey={tmdbKey} alerts={alerts} country={country} onCountry={changeCountry} onOpen={openFromSearch} onClose={() => setNewsOpen(false)} />
       )}
       {detail && (
         <DetailSheet

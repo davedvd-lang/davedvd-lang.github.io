@@ -70,7 +70,7 @@ async function probar(nombre, w, h, esperado) {
   await nav("Hoy");
   await page.getByRole("button", { name: "Abrir Novedades" }).click();
   await page.waitForTimeout(500);
-  const filas = await columnas("[role=dialog] section[aria-label='Estrenos de esta semana'] > div:last-child > div");
+  const filas = await columnas("[role=dialog] section[aria-label='Estrenos de estos días'] > div:last-child > div");
   ok(`   Novedades a ${filas}, y cabe`, filas === (esperado.tablet ? 2 : 1) && !(await cabe()));
   await page.getByRole("button", { name: "Cerrar Novedades" }).click();
   await page.waitForTimeout(150);

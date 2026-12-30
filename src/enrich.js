@@ -7,6 +7,8 @@
 // Todo se cachea en localStorage; sin conexión la app funciona igual con los
 // pósteres de degradado.
 
+import { getCountry } from "./country.js";
+
 const POSTER_CACHE = "butaca:posters:v1";
 export const TMDB_KEY = "butaca:tmdb-key";
 
@@ -227,7 +229,7 @@ export async function hydrateTmdbItem(result, apiKey) {
 const EXTRAS_CACHE = "butaca:extras:v1";
 const EXTRAS_V = 2; // súbelo al añadir un dato a fetchExtras. 2: nombres y sinopsis legibles
 
-/** Todo en UNA llamada (append_to_response): plataformas de suscripción en España
+/** Todo en UNA llamada (append_to_response): plataformas de suscripción en tu país
     (datos de JustWatch), reparto, dirección/creadores y tráiler de YouTube
     (preferencia: tráiler en español). Caché de 7 días por título. */
 export async function fetchExtras(item, apiKey) {
@@ -235,10 +237,11 @@ export async function fetchExtras(item, apiKey) {
   let cache;
   try { cache = JSON.parse(localStorage.getItem(EXTRAS_CACHE)) || {}; } catch { cache = {}; }
   const k = `${item.type}:${item.tmdbId}`;
+  const country = getCountry();
   const hit = cache[k];
   // (las guardadas por una versión con menos datos se vuelven a pedir; las de una serie que sigue en marcha duran un día: el próximo capítulo cambia)
   const fresh = item.type === "series" && !hit?.data.air?.ended ? 864e5 : 7 * 864e5;
-  if (hit && Date.now() - hit.ts < fresh && hit.data.v === EXTRAS_V) return hit.data;
+  if (hit && Date.now() - hit.ts < fresh && hit.data.v === EXTRAS_V && (hit.data.c || "ES") === country) return hit.data;
   const kind = item.type === "series" ? "tv" : "movie";
   const q = new URLSearchParams({
     api_key: apiKey, language: "es-ES",
@@ -246,7 +249,7 @@ export async function fetchExtras(item, apiKey) {
     include_video_language: "es,en",
   });
   const j = await getJSON(`https://api.themoviedb.org/3/${kind}/${item.tmdbId}?${q}`);
-  const providers = [...new Set((j["watch/providers"]?.results?.ES?.flatrate || []).map((p) => p.provider_name))].slice(0, 4);
+  const providers = [...new Set((j["watch/providers"]?.results?.[country]?.flatrate || []).map((p) => p.provider_name))].slice(0, 4);
   let actors = (j.credits?.cast || []).slice(0, 4);
   let makers = kind === "tv" ? j.created_by || [] : (j.credits?.crew || []).filter((p) => p.job === "Director");
   let text = { synopsis: j.overview || "" };
@@ -268,7 +271,7 @@ export async function fetchExtras(item, apiKey) {
   const pick = vids.find((v) => v.iso_639_1 === "es" && v.type === "Trailer")
     || vids.find((v) => v.type === "Trailer") || vids[0];
   const reviews = spanishReviews(j.reviews?.results);
-  const data = { providers, cast, director, trailer: pick ? `https://www.youtube.com/watch?v=${pick.key}` : "", reviews, ...text, v: EXTRAS_V };
+  const data = { providers, cast, director, trailer: pick ? `https://www.youtube.com/watch?v=${pick.key}` : "", reviews, ...text, v: EXTRAS_V, c: country };
   // próximo y último capítulo, para enseñarlos en la ficha sin tener que buscarlos
   if (kind === "tv") {
     const ep = (e) => (e?.air_date ? { s: e.season_number, e: e.episode_number, air: e.air_date } : null);
@@ -373,15 +376,16 @@ export async function checkSeasonUpdates(items, apiKey, onFound) {
 }
 
 /* ---------- Novedades: estrenos de series y pelis (y lo que sale de tus series) ----------
-   Idea del usuario: «ya no sé qué series hay o qué sale». Todo de TMDB, en España:
+   Idea del usuario: «ya no sé qué series hay o qué sale». Todo de TMDB, en tu país:
    - Series: lo que se estrena entre hace 7 días y dentro de 45, sin realities,
      programas, noticias ni culebrones. Se pregunta por separado por las series NUEVAS
-     (por su fecha de estreno) y por las que emiten y se pueden ver en España, de donde
+     (por su fecha de estreno) y por las que emiten y se pueden ver en tu país, de donde
      salen las temporadas nuevas. (Hasta la 1.13 se miraban solo las 24 más populares
      con algún capítulo esos días: las semanales y diarias copaban la lista y se
      perdían casi todos los estrenos; el usuario echó en falta «Harry Potter».)
-   - Pelis: estrenos en cines de España, llegadas a plataformas de suscripción en
-     España y próximos estrenos en cines, con su fecha española.
+   - Pelis: estrenos en cines de tu país, llegadas a sus plataformas de suscripción y
+     próximos estrenos en cines, con la fecha de allí. De los países pequeños TMDB sabe
+     poco: entonces se completa con lo internacional, dicho aparte (`world`).
    - Tus series: el último capítulo emitido y el siguiente de cada serie que sigues.
    Caché de 6 h para lo general y por serie para lo tuyo (las terminadas, 30 días). */
 
@@ -504,12 +508,12 @@ async function inBatches(list, n, fn) {
   return out;
 }
 
-/** La plataforma PRINCIPAL en España ("" si no hay): la de más peso según JustWatch,
+/** La plataforma PRINCIPAL en ese país ("" si no hay): la de más peso según JustWatch,
     dejando para el final las variantes («Netflix Standard with Ads», «Crunchyroll
     Amazon Channel»). `kinds`: suscripción y, si se pide, gratis o con anuncios. */
-function providerES(j, kinds = ["flatrate"]) {
-  const es = j?.["watch/providers"]?.results?.ES || {};
-  const list = kinds.map((k) => es[k]).find((l) => l?.length) || [];
+function providerIn(country, j, kinds = ["flatrate"]) {
+  const here = j?.["watch/providers"]?.results?.[country] || {};
+  const list = kinds.map((k) => here[k]).find((l) => l?.length) || [];
   const rank = (p) => (/(amazon|apple tv).* channel|with ads|con anuncios/i.test(p.provider_name) ? 1e4 : 0) + (p.display_priority ?? 999);
   return shortPlatform([...list].sort((a, b) => rank(a) - rank(b))[0]?.provider_name || "");
 }
@@ -533,7 +537,7 @@ function uniqueById(results) {
 
 /* `trouble.n` cuenta lo que no respondió: si TMDB falla a medias se enseña lo que haya,
    pero no se guarda (ver fetchNews). */
-async function newsSeries(apiKey, trouble) {
+async function newsSeries(apiKey, trouble, country) {
   const from = dayFromToday(-7);
   const to = dayFromToday(45);
   const inWindow = (d) => !!d && d >= from && d <= to;
@@ -545,7 +549,7 @@ async function newsSeries(apiKey, trouble) {
     // series nuevas: aún sin plataforma conocida muchas veces, así que no se les exige
     search([1, 2], { "first_air_date.gte": from, "first_air_date.lte": to }),
     // las que emiten y se pueden ver aquí: entre ellas, las que estrenan temporada
-    search([1, 2, 3], { "air_date.gte": from, "air_date.lte": to, watch_region: "ES", with_watch_monetization_types: "flatrate|free|ads" }),
+    search([1, 2, 3], { "air_date.gte": from, "air_date.lte": to, watch_region: country, with_watch_monetization_types: "flatrate|free|ads" }),
   ]);
   const candidates = uniqueById([...brandNew, ...onAir]);
   const found = await inBatches(candidates, 8, async (r) => {
@@ -558,26 +562,28 @@ async function newsSeries(apiKey, trouble) {
     if (!premieres.length) return [];
     const base = shortSynopsis(mapTmdbResult({ ...r, media_type: "tv" }));
     const item = { ...base, title: await readableTitle("tv", r.id, base.title, apiKey) };
-    return premieres.map((p) => ({ item, ...p, kind: p.season === 1 ? "series" : "season", provider: providerES(j, SERIES_KINDS) }));
+    return premieres.map((p) => ({ item, ...p, kind: p.season === 1 ? "series" : "season", provider: providerIn(country, j, SERIES_KINDS) }));
   });
   return found.flat().sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/** Fecha de estreno EN ESPAÑA de unos tipos (3 cines, 2 limitado, 4 digital) dentro de
+/** Fecha de estreno EN ESE PAÍS de unos tipos (3 cines, 2 limitado, 4 digital) dentro de
     [from, to]. Una peli puede tener varias: un reestreno conserva la de 1994, y un pase
     limitado en octubre no es su estreno de enero — vale la que cae en la ventana. */
-function spanishDate(j, types, from, to) {
-  const es = j?.release_dates?.results?.find((r) => r.iso_3166_1 === "ES")?.release_dates || [];
-  return es.filter((d) => types.includes(d.type))
+function localDate(country, j, types, from, to) {
+  const here = j?.release_dates?.results?.find((r) => r.iso_3166_1 === country)?.release_dates || [];
+  return here.filter((d) => types.includes(d.type))
     .map((d) => (d.release_date || "").slice(0, 10))
     .filter((d) => d >= from && d <= to)
     .sort()[0] || "";
 }
 
-async function movieList(apiKey, trouble, params, types, take = 12) {
-  const from = params["release_date.gte"];
-  const to = params["release_date.lte"];
-  const j = await tmdbGet("discover/movie", apiKey, { sort_by: "popularity.desc", include_adult: "false", region: "ES", ...params })
+/** `region: false` = de cualquier país: la fecha es entonces la del estreno original, y con
+    `general: false` no se enseña (no dice cuándo llegó a una plataforma de aquí). */
+async function movieList(apiKey, trouble, country, params, types, { take = 12, region = true, general = true } = {}) {
+  const from = params["release_date.gte"] || params["primary_release_date.gte"];
+  const to = params["release_date.lte"] || params["primary_release_date.lte"];
+  const j = await tmdbGet("discover/movie", apiKey, { sort_by: "popularity.desc", include_adult: "false", ...(region ? { region: country } : {}), ...params })
     .catch(() => { trouble.n++; return { results: [] }; });
   const candidates = uniqueById(j.results || []).slice(0, take);
   const details = await inBatches(candidates, 4, (r) =>
@@ -585,41 +591,53 @@ async function movieList(apiKey, trouble, params, types, take = 12) {
   const titles = await inBatches(candidates, 4, (r) => readableTitle("movie", r.id, r.title, apiKey));
   return candidates.map((r, i) => ({
     item: { ...shortSynopsis(mapTmdbResult({ ...r, media_type: "movie" })), title: titles[i] },
-    // sin fecha española conocida: la general si cuadra; si no, mejor ninguna que una falsa
-    date: spanishDate(details[i], types, from, to) || (r.release_date >= from && r.release_date <= to ? r.release_date : ""),
-    provider: providerES(details[i]),
+    // sin fecha conocida en tu país: la general si cuadra; si no, mejor ninguna que una falsa
+    date: localDate(country, details[i], types, from, to) || (general && r.release_date >= from && r.release_date <= to ? r.release_date : ""),
+    provider: providerIn(country, details[i]),
   }));
 }
 
-async function newsMovies(apiKey, trouble) {
+const FEW = 4; // con menos estrenos que estos, se completa con lo internacional
+async function newsMovies(apiKey, trouble, country) {
+  const list = (...a) => movieList(apiKey, trouble, country, ...a);
+  const digital = { with_release_type: "4", "release_date.gte": dayFromToday(-30), "release_date.lte": dayFromToday(1),
+    watch_region: country, with_watch_monetization_types: "flatrate" };
   const [cinema, streaming, soon] = await Promise.all([
-    movieList(apiKey, trouble, { with_release_type: "2|3", "release_date.gte": dayFromToday(-14), "release_date.lte": dayFromToday(3) }, [3, 2]),
-    movieList(apiKey, trouble, {
-      with_release_type: "4", "release_date.gte": dayFromToday(-30), "release_date.lte": dayFromToday(1),
-      watch_region: "ES", with_watch_monetization_types: "flatrate",
-    }, [4]),
-    movieList(apiKey, trouble, { with_release_type: "2|3", "release_date.gte": dayFromToday(4), "release_date.lte": dayFromToday(60) }, [3, 2]),
+    list({ with_release_type: "2|3", "release_date.gte": dayFromToday(-14), "release_date.lte": dayFromToday(3) }, [3, 2]),
+    list(digital, [4]),
+    list({ with_release_type: "2|3", "release_date.gte": dayFromToday(4), "release_date.lte": dayFromToday(60) }, [3, 2]),
   ]);
+  const seen = new Set([...cinema, ...streaming, ...soon].map((m) => m.item.tmdbId));
+  const others = (l) => l.filter((m) => !seen.has(m.item.tmdbId) && seen.add(m.item.tmdbId));
+  let onTv = streaming.filter((m) => m.provider);
+  let world = [];
+  // fuera de España muchas llegadas a plataformas no tienen fecha local apuntada: valen las
+  // digitales de cualquier país que YA se puedan ver en el tuyo (sin fecha, que no se sabe)
+  if (country !== "ES" && onTv.length < FEW) {
+    onTv = [...onTv, ...others(await list(digital, [4], { region: false, general: false })).filter((m) => m.provider)];
+  }
+  if (country !== "ES" && cinema.length + soon.length < FEW) {
+    world = others(await list({ with_release_type: "2|3", "primary_release_date.gte": dayFromToday(-14), "primary_release_date.lte": dayFromToday(45) }, [3, 2], { region: false }));
+  }
   const newest = (a, b) => b.date.localeCompare(a.date);
-  return {
-    cinema: cinema.sort(newest),
-    streaming: streaming.filter((m) => m.provider).sort(newest),
-    soon: soon.sort((a, b) => (a.date || "9").localeCompare(b.date || "9")), // sin fecha, al final
-  };
+  const first = (a, b) => (a.date || "9").localeCompare(b.date || "9"); // sin fecha, al final
+  return { cinema: cinema.sort(newest), streaming: onTv.sort(newest), soon: soon.sort(first), world: world.sort(first) };
 }
 
 /** Estrenos generales (series y pelis). Caché de 6 h; `force` la salta. */
 export async function fetchNews(apiKey, { force = false } = {}) {
   let cached = null;
   try { cached = JSON.parse(localStorage.getItem(NEWS_CACHE)); } catch { /* nada */ }
+  const country = getCountry();
+  if ((cached?.country || "ES") !== country) cached = null; // de otro país, ni sin red
   if (!force && cached && Date.now() - cached.ts < 6 * 36e5 && cached.day === dayFromToday(0)) return cached.data;
   const trouble = { n: 0 };
-  const [series, movies] = await Promise.all([newsSeries(apiKey, trouble), newsMovies(apiKey, trouble)]);
+  const [series, movies] = await Promise.all([newsSeries(apiKey, trouble, country), newsMovies(apiKey, trouble, country)]);
   const data = { series, movies };
-  const empty = !series.length && !movies.cinema.length && !movies.streaming.length && !movies.soon.length;
+  const empty = !series.length && !movies.cinema.length && !movies.streaming.length && !movies.soon.length && !movies.world.length;
   if (empty && trouble.n) { if (cached) return cached.data; throw new Error("sin red"); } // lo último que hubo
   if (trouble.n) return data; // a medias: se enseña, pero no se guarda 6 h — se reintenta al volver a entrar
-  try { localStorage.setItem(NEWS_CACHE, JSON.stringify({ ts: Date.now(), day: dayFromToday(0), data })); }
+  try { localStorage.setItem(NEWS_CACHE, JSON.stringify({ ts: Date.now(), day: dayFromToday(0), country, data })); }
   catch { try { localStorage.removeItem(NEWS_CACHE); } catch { /* nada */ } }
   return data;
 }
@@ -635,6 +653,7 @@ export async function fetchMyEpisodes(lib, apiKey) {
   let cache;
   try { cache = JSON.parse(localStorage.getItem(AIRING_CACHE)) || {}; } catch { cache = {}; }
   const now = Date.now();
+  const country = getCountry();
   const mine = lib.filter((i) => i.type === "series" && i.tmdbId
     && (!NOT_MINE.includes(i.status) || (i.released || "") >= dayFromToday(-7)));
   const pick = (e) => (e && e.air_date ? { s: e.season_number, e: e.episode_number, air: e.air_date, name: e.name || "" } : null);
@@ -642,7 +661,7 @@ export async function fetchMyEpisodes(lib, apiKey) {
     const k = `${it.tmdbId}`;
     const entry = cache[k];
     // (las guardadas por versiones que no apuntaban el título se vuelven a pedir)
-    if (entry && entry.title !== undefined && now - entry.ts < (entry.ended ? 30 * 864e5 : 20 * 36e5)) return;
+    if (entry && entry.title !== undefined && (entry.c || "ES") === country && now - entry.ts < (entry.ended ? 30 * 864e5 : 20 * 36e5)) return;
     try {
       const j = await tmdbGet(`tv/${it.tmdbId}`, apiKey, { append_to_response: "watch/providers" });
       cache[k] = {
@@ -650,7 +669,7 @@ export async function fetchMyEpisodes(lib, apiKey) {
         ended: ["Ended", "Canceled"].includes(j.status),
         last: pick(j.last_episode_to_air),
         next: pick(j.next_episode_to_air),
-        on: providerES(j, SERIES_KINDS), // dónde verla en España
+        on: providerIn(country, j, SERIES_KINDS), c: country, // dónde verla, y en qué país
         title: await readableTitle("tv", it.tmdbId, it.title, apiKey),
       };
     } catch { /* sin red: se reintenta la próxima vez */ }
@@ -670,7 +689,7 @@ export async function fetchMyEpisodes(lib, apiKey) {
       events.push({
         item: it, date: ep.air, season: ep.s, episode: ep.e, name: ep.name,
         kind: premiere ? (ep.s === 1 ? "series" : "season") : "episode",
-        provider: entry.on || "", title: entry.title,
+        provider: (entry.c || "ES") === country ? entry.on || "" : "", title: entry.title,
       });
     }
   }
