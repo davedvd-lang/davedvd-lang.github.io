@@ -118,3 +118,4 @@ const b64 = gzipSync(JSON.stringify(lite), { level: 9 }).toString("base64");
 console.log("##GRABADO", b64.length);
 for (let i = 0; i < b64.length; i += 4000) console.log("@@" + b64.slice(i, i + 4000));
 console.log("##FIN");
+// (repetida con los títulos sueltos resueltos)

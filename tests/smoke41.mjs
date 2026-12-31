@@ -75,8 +75,8 @@ async function open(timezoneId, { lib = LIB, country, corte = {} } = {}) {
       return r.fulfill({ json: sheet(id, lang, append, kind === "tv", q.get("include_video_language") || "") });
     }
     const all = Object.keys(DB).filter((k) => k < 100).map((k) => row(k, lang, false));
-    if (/search\/multi/.test(u.pathname)) return r.fulfill({ json: { results: [...all, row(50, lang, true)] } });
-    if (/trending\/all/.test(u.pathname)) return r.fulfill({ json: { results: q.get("page") === "1" ? all : [] } });
+    if (/search\/multi/.test(u.pathname)) return r.fulfill({ json: { results: [...all.filter((x) => lang === "es-ES" || x.id !== 1), row(50, lang, true)] } }); // «Mi pobre angelito», en otra página de la de allí
+    if (/trending\/all/.test(u.pathname)) return r.fulfill({ json: { results: q.get("page") === "1" ? all.filter((x) => lang === "es-ES" || x.id !== 2) : [] } });
     if (/discover\/movie/.test(u.pathname) && q.get("region") && q.get("with_release_type") === "2|3") return r.fulfill({ json: { results: all } });
     r.fulfill({ json: { results: [] } });
   });

@@ -157,7 +157,15 @@ async function listed(path, apiKey, params = {}, get = plainGet) {
   const twin = new Map((es.results || []).map((r) => [keyOf(r), r]));
   const out = (mx?.results || []).map((r) => latinListed(r, twin.get(keyOf(r))));
   const have = new Set(out.map(keyOf));
-  return [...out, ...(es.results || []).filter((r) => !have.has(keyOf(r)))];
+  // los que en la de allí han caído en otra página («El diablo viste de Prada 2»): uno a uno
+  const alone = (es.results || []).filter((r) => !have.has(keyOf(r)));
+  const found = await Promise.all(alone.map((r, i) => {
+    const kind = r.media_type || (/tv/.test(path) ? "tv" : "movie");
+    if (!out.length || i >= 8 || kind === "person") return r;
+    return get(`${kind}/${r.id}`, apiKey, { language: "es-MX" })
+      .then((s) => latinListed({ ...r, ...(kind === "tv" ? { name: s.name } : { title: s.title }), overview: s.overview, poster_path: s.poster_path }, r)).catch(() => r);
+  }));
+  return [...out, ...found];
 }
 const plainGet = (path, apiKey, params) => getJSON(`https://api.themoviedb.org/3/${path}?${new URLSearchParams({ api_key: apiKey, ...params })}`);
 
