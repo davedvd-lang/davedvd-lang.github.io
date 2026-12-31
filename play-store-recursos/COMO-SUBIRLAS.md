@@ -89,10 +89,17 @@ gráfico de funciones).
 Notas de la versión (caben en el límite de 500 caracteres):
 
 ```
-🌎 Butaca ya no es solo de España: elige tu país y verás sus estrenos, dónde ver cada título y cómo se llama allí.
-➕ ¿Pocos estrenos en tu país? Súmale los de otro.
-🔔 Los avisos de capítulos ya no se pierden si abres la app esa misma mañana.
-🎬 Y pequeños arreglos en la bienvenida, Novedades y el Videoclub.
+🌎 NUEVO: elige tu país y verás sus estrenos, dónde ver cada título y cómo se llama allí. ¿Hay pocos? Súmale los de otro país.
+🔔 Avisos de capítulos más fiables.
+
+Y por si te perdiste lo último:
+📼 Videoclub: tu videoteca en estanterías, como las de antes
+🗓️ Novedades: qué se estrena en cines y plataformas
+🎉 Tu año en Butaca
+☁️ Copia semanal en Google Drive
+📱 Pantalla completa en tablet
+
+¡Gracias por usar Butaca!
 ```
 
 La descripción larga de arriba ya dice «de tu país» en vez de «en España»: cámbiala en Play
