@@ -93,6 +93,12 @@ for (const p of ["movie/1314481", "tv/258862", "movie/2164", "movie/9377"]) {
   console.log(p, JSON.stringify({ title: j.title || j.name, overview: (j.overview || "").slice(0, 40), poster: j.poster_path, es: j.translations.translations.filter((t) => t.iso_639_1 === "es").map((t) => [t.iso_3166_1, t.data.title ?? t.data.name, (t.data.overview || "").slice(0, 30)]), alt: (j.alternative_titles.titles || j.alternative_titles.results).filter((t) => ["ES", "MX", "AR", "CL", "CO", "PE", "UY", "VE"].includes(t.iso_3166_1)) }));
 }
 for (const l of ["es-ES", "es-MX"]) { const j = await (await fetch(`https://api.themoviedb.org/3/search/movie?api_key=${KEY}&language=${l}&query=The%20Devil%20Wears%20Prada%202`)).json(); console.log("lista", l, JSON.stringify(j.results.slice(0, 1).map((r) => [r.id, r.title, r.original_title, (r.overview || "").slice(0, 40)]))); }
+console.log("\n##TRAILERS");
+for (const [id, n] of [[771, "Home Alone"], [1022789, "Inside Out 2"], [1003596, "Doomsday"], [1241982, "Moana 2"], [150540, "Inside Out"]]) for (const [l, inc] of [["es-ES", "es,en"], ["es-MX", "es,en"], ["es-MX", "es-MX,es,en"]]) {
+  const j = await (await fetch(`https://api.themoviedb.org/3/movie/${id}/videos?api_key=${KEY}&language=${l}&include_video_language=${inc}`)).json();
+  const v = j.results.filter((x) => ["Trailer", "Teaser"].includes(x.type));
+  console.log(n, l, inc, "→", v.filter((x) => x.iso_639_1 === "es").slice(0, 8).map((x) => `${x.iso_3166_1}:${x.type}:${x.name.slice(0, 45)}`).join(" | ") || "ninguno en español", "· en:", v.filter((x) => x.iso_639_1 === "en").length);
+}
 const reg = await (await fetch(`https://api.themoviedb.org/3/watch/providers/regions?api_key=${KEY}&language=es-ES`)).json();
 console.log("paises con plataformas:", reg.results.map((r) => r.iso_3166_1).join(" "));
 console.log(`\nconsultas: ${consultas} · fallos: ${fallos.length} ${fallos.slice(0, 8).join(" ; ")}`);

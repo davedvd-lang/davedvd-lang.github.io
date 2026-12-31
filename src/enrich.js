@@ -738,16 +738,17 @@ async function moviesOf(country, ask) {
   const digital = { with_release_type: "4", "release_date.gte": dayFromToday(-30), "release_date.lte": dayFromToday(1),
     watch_region: dataCountry(country), with_watch_monetization_types: "flatrate" };
   const [cinema, streaming, soon] = await Promise.all([
-    list({ with_release_type: "2|3", "release_date.gte": dayFromToday(-14), "release_date.lte": dayFromToday(3) }, [3, 2]),
+    list({ with_release_type: "2|3", "release_date.gte": dayFromToday(country === "ES" ? -14 : -BACK), "release_date.lte": dayFromToday(3) }, [3, 2]),
     list(digital, [4]),
     list({ with_release_type: "2|3", "release_date.gte": dayFromToday(4), "release_date.lte": dayFromToday(60) }, [3, 2]),
   ]);
   let onTv = streaming.filter((m) => m.provider);
   // fuera de España muchas llegadas a plataformas no tienen fecha local apuntada: valen las
-  // digitales de cualquier país que YA se puedan ver en el tuyo (sin fecha, que no se sabe)
+  // digitales de cualquier país que YA se puedan ver en el tuyo (sin fecha, que no se sabe).
+  // Solo recientes: una de 2008 que ese mes se reedita en algún sitio no es una novedad
   if (country !== "ES" && onTv.length < ENOUGH) {
     const have = new Set([...cinema, ...onTv, ...soon].map((m) => m.item.tmdbId));
-    onTv = [...onTv, ...(await list(digital, [4], { region: false, general: false })).filter((m) => m.provider && !have.has(m.item.tmdbId))];
+    onTv = [...onTv, ...(await list({ ...digital, "primary_release_date.gte": dayFromToday(-400) }, [4], { region: false, general: false })).filter((m) => m.provider && !have.has(m.item.tmdbId))];
   }
   // en salas contadas ahora y en todas más adelante: una sola vez, en cartelera
   const now = new Set(cinema.map((m) => m.item.tmdbId));
@@ -759,6 +760,7 @@ async function moviesOf(country, ask) {
    Rica y El Salvador, 3; R. Dominicana, 1; Cuba, 0. */
 const ENOUGH = 10; // con menos que estos, se ofrece sumar otro país
 const FEW = 6;     // y con menos que estos, se completa con lo internacional
+const BACK = 28;   // días que se considera «en cines» fuera de España: con pocos estrenos, a los 14 se iba la gorda
 async function newsMovies(ask) {
   const country = getCountry();
   const also = getAlso();
@@ -773,7 +775,7 @@ async function newsMovies(ask) {
   const soon = both("soon");
   let world = [];
   if (country !== "ES" && cinema.length + soon.length < FEW) {
-    world = others(await movieList(ask, country, { with_release_type: "2|3", "primary_release_date.gte": dayFromToday(-14), "primary_release_date.lte": dayFromToday(45),
+    world = others(await movieList(ask, country, { with_release_type: "2|3", "primary_release_date.gte": dayFromToday(-BACK), "primary_release_date.lte": dayFromToday(45),
       with_original_language: "en|es" }, [3, 2], { region: false })); // sin esto se colaban turcas e indias que allí no llegan
   }
   const newest = (a, b) => b.date.localeCompare(a.date);
