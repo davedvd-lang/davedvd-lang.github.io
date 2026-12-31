@@ -81,7 +81,7 @@ for (const q of ["mi pobre angelito", "duro de matar", "solo en casa", "la novic
 console.log("\n##FICHAS (plataformas y tráiler)");
 for (const code of ["ES", "MX", "AR", "UY", "BO", "VE", "CU"]) {
   pon(code, code === "BO" ? "AR" : "");
-  for (const it of [{ type: "series", tmdbId: 224372, title: "Un caballero de los 7 reinos" }, { type: "series", tmdbId: 1396, title: "Breaking Bad" }, { type: "movie", tmdbId: 771, title: "Home Alone" }, { type: "movie", tmdbId: 150540, title: "Inside Out" }]) {
+  for (const it of [{ type: "movie", tmdbId: 1003596, title: "Doomsday" }, { type: "series", tmdbId: 224372, title: "Un caballero de los 7 reinos" }, { type: "series", tmdbId: 1396, title: "Breaking Bad" }, { type: "movie", tmdbId: 771, title: "Home Alone" }, { type: "movie", tmdbId: 150540, title: "Inside Out" }]) {
     const x = await A.fetchExtras(it, KEY);
     console.log(`${code} ${it.title}: ${x.providers.join(", ") || "—"}${x.also ? ` + ${x.also.code}: ${x.also.providers.join(", ") || "—"}` : ""} · ${x.trailer || "sin tráiler"} · ${(x.synopsis || "").slice(0, 70)}`);
   }
@@ -105,13 +105,13 @@ console.log(`\nconsultas: ${consultas} · fallos: ${fallos.length} ${fallos.slic
 
 // lo que pide la app en estos países, para abrirla en local con datos de verdad
 grabar = {};
-for (const [a, b] of [["ES", ""], ["AR", ""], ["UY", ""], ["UY", "AR"], ["DO", ""]]) { pon(a, b); await A.fetchNews(KEY); }
+for (const [a, b] of [["ES", ""], ["AR", ""], ["UY", ""], ["UY", "AR"], ["DO", ""], ["PE", ""], ["MX", ""]]) { pon(a, b); await A.fetchNews(KEY); }
 const lite = Object.fromEntries(Object.entries(grabar).map(([k, { status, text }]) => {
   const j = JSON.parse(text);
   if (j.translations) j.translations.translations = j.translations.translations.filter((t) => ["es", "en"].includes(t.iso_639_1));
   for (const x of ["production_companies", "production_countries", "spoken_languages", "networks", "belongs_to_collection", "created_by"]) delete j[x];
   if (j.release_dates) j.release_dates.results = j.release_dates.results.filter((r) => "ES AR UY DO".includes(r.iso_3166_1));
-  const wp = j["watch/providers"]?.results; if (wp) j["watch/providers"].results = Object.fromEntries(Object.entries(wp).filter(([c]) => ["ES", "AR", "UY", "DO"].includes(c)));
+  const wp = j["watch/providers"]?.results; if (wp) j["watch/providers"].results = Object.fromEntries(Object.entries(wp).filter(([c]) => ["ES", "AR", "UY", "DO", "PE", "MX"].includes(c)));
   return [k, status === 200 ? j : { __status: status }];
 }));
 const b64 = gzipSync(JSON.stringify(lite), { level: 9 }).toString("base64");
