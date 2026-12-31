@@ -310,7 +310,7 @@ export async function fetchExtras(item, apiKey) {
   const q = new URLSearchParams({
     api_key: apiKey, language: "es-ES",
     append_to_response: `videos,credits,watch/providers,reviews${titleParts()}`,
-    include_video_language: "es,en",
+    include_video_language: titlesAre() === "MX" ? "es-MX,es,en" : "es,en", // con «es» a secas no vienen los doblados allí
   });
   const j = await getJSON(`https://api.themoviedb.org/3/${kind}/${item.tmdbId}?${q}`);
   const seeIn = (c) => platforms(j["watch/providers"]?.results?.[dataCountry(c)]?.flatrate).slice(0, 4);
@@ -737,11 +737,19 @@ async function moviesOf(country, ask) {
   const list = (...a) => movieList(ask, country, ...a);
   const digital = { with_release_type: "4", "release_date.gte": dayFromToday(-30), "release_date.lte": dayFromToday(1),
     watch_region: dataCountry(country), with_watch_monetization_types: "flatrate" };
-  const [cinema, streaming, soon] = await Promise.all([
-    list({ with_release_type: "2|3", "release_date.gte": dayFromToday(country === "ES" ? -14 : -BACK), "release_date.lte": dayFromToday(3) }, [3, 2]),
+  const [recent, streaming, soon] = await Promise.all([
+    list({ with_release_type: "2|3", "release_date.gte": dayFromToday(-14), "release_date.lte": dayFromToday(3) }, [3, 2]),
     list(digital, [4]),
     list({ with_release_type: "2|3", "release_date.gte": dayFromToday(4), "release_date.lte": dayFromToday(60) }, [3, 2]),
   ]);
+  // con pocos estrenos, lo gordo de hace tres semanas sigue en cartelera: se añade detrás. Donde
+  // hay de sobra no, y nada de reestrenos («Duna», «Oldboy»), que echaban a los de casa
+  let cinema = recent;
+  if (country !== "ES" && recent.length < ENOUGH) {
+    const have = new Set([...recent, ...soon].map((m) => m.item.tmdbId));
+    const before = await list({ with_release_type: "2|3", "release_date.gte": dayFromToday(-BACK), "release_date.lte": dayFromToday(-15), "primary_release_date.gte": dayFromToday(-400) }, [3, 2]);
+    cinema = [...recent, ...before.filter((m) => !have.has(m.item.tmdbId))].slice(0, 12);
+  }
   let onTv = streaming.filter((m) => m.provider);
   // fuera de España muchas llegadas a plataformas no tienen fecha local apuntada: valen las
   // digitales de cualquier país que YA se puedan ver en el tuyo (sin fecha, que no se sabe).
@@ -752,22 +760,22 @@ async function moviesOf(country, ask) {
   }
   // en salas contadas ahora y en todas más adelante: una sola vez, en cartelera
   const now = new Set(cinema.map((m) => m.item.tmdbId));
-  return { cinema, streaming: onTv, soon: soon.filter((m) => !now.has(m.item.tmdbId)) };
+  return { cinema, streaming: onTv, soon: soon.filter((m) => !now.has(m.item.tmdbId)), fresh: recent.length + soon.length };
 }
 
-/* Medido con datos de verdad (31 dic 2026), en cines ahora + próximamente: España, Argentina y
+/* Medido con datos de verdad (31 dic 2026), en cines desde hace 14 días + próximamente: España, Argentina y
    México, 24; Chile y Colombia, 17-19; Uruguay, 9; Bolivia, 8; Ecuador, 5; Guatemala, 4; Costa
    Rica y El Salvador, 3; R. Dominicana, 1; Cuba, 0. */
 const ENOUGH = 10; // con menos que estos, se ofrece sumar otro país
 const FEW = 6;     // y con menos que estos, se completa con lo internacional
-const BACK = 28;   // días que se considera «en cines» fuera de España: con pocos estrenos, a los 14 se iba la gorda
+const BACK = 28;   // días que se considera «en cines» donde hay pocos (lo normal son 14)
 async function newsMovies(ask) {
   const country = getCountry();
   const also = getAlso();
   const [mine, theirs] = await Promise.all([moviesOf(country, ask), also ? moviesOf(also, ask) : null]);
-  const few = country !== "ES" && mine.cinema.length + mine.soon.length < ENOUGH;
+  const few = country !== "ES" && mine.fresh < ENOUGH;
   // lo de tu país manda: del otro, solo lo que en el tuyo no sale en ninguna lista
-  const seen = new Set(Object.values(mine).flat().map((m) => m.item.tmdbId));
+  const seen = new Set([...mine.cinema, ...mine.streaming, ...mine.soon].map((m) => m.item.tmdbId));
   const others = (l) => l.filter((m) => !seen.has(m.item.tmdbId) && seen.add(m.item.tmdbId));
   const both = (k) => [...mine[k], ...(theirs ? others(theirs[k]).map((m) => ({ ...m, place: also })) : [])];
   const cinema = both("cinema");

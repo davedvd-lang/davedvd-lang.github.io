@@ -33,14 +33,15 @@ function row(id, lang, tv) {
     poster_path: lang === "es-MX" && mx ? `/mx${id}.jpg` : `/es${id}.jpg`,
   };
 }
-function sheet(id, lang, append, tv) {
+function sheet(id, lang, append, tv, videos = "") {
   const [, , es, mx, alt = []] = (tv ? TVDB : DB)[id];
   const name = tv ? "name" : "title";
   return {
     ...row(id, lang, tv), genres: [{ name: "Comedia" }], ...(tv ? { status: "Ended", seasons: [{ season_number: 1, episode_count: 7 }] } : { runtime: 103 }),
     credits: { cast: [{ id: 1, name: "Actor" }], crew: [] }, "watch/providers": { results: {} }, reviews: { results: [] },
     videos: { results: [
-      { site: "YouTube", type: "Trailer", iso_639_1: "es", iso_3166_1: "ES", key: "dobladoespana" }, { site: "YouTube", type: "Trailer", iso_639_1: "es", iso_3166_1: "MX", key: "dobladolatino" }] },
+      { site: "YouTube", type: "Trailer", iso_639_1: "es", iso_3166_1: "ES", key: "dobladoespana" },
+      ...(videos.includes("es-MX") ? [{ site: "YouTube", type: "Trailer", iso_639_1: "es", iso_3166_1: "MX", key: "dobladolatino" }] : [])] }, // con «es» a secas no viene
     ...(append.includes("translations") ? { translations: { translations: [
       { iso_639_1: "en", iso_3166_1: "US", data: { [name]: "", overview: "In English." } },
       { iso_639_1: "es", iso_3166_1: "ES", data: { [name]: es, overview: `Sinopsis de España, la ${id}.` } },
@@ -71,7 +72,7 @@ async function open(timezoneId, { lib = LIB, country, corte = {} } = {}) {
     const [, kind, id] = /\/3\/(tv|movie)\/(\d+)$/.exec(u.pathname) || [];
     if (id) {
       if (!(kind === "tv" ? TVDB : DB)[id]) return r.fulfill({ status: 404, json: {} });
-      return r.fulfill({ json: sheet(id, lang, append, kind === "tv") });
+      return r.fulfill({ json: sheet(id, lang, append, kind === "tv", q.get("include_video_language") || "") });
     }
     const all = Object.keys(DB).filter((k) => k < 100).map((k) => row(k, lang, false));
     if (/search\/multi/.test(u.pathname)) return r.fulfill({ json: { results: [...all, row(50, lang, true)] } });

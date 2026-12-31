@@ -38,6 +38,7 @@ const DE_SOBRA = Array.from({ length: 8 }, (_, n) => 20 + n);
 for (const id of DE_SOBRA) MOVIE[id] = dates({ AR: [3, "2026-12-09"] });
 MOVIE[4] = dates({ AR: [3, "2026-12-31"] });
 MOVIE[2] = { release_dates: { results: [{ iso_3166_1: "AR", release_dates: [{ type: 2, release_date: "2026-12-10T00:00:00.000Z" }, { type: 3, release_date: "2026-12-30T00:00:00.000Z" }] }] } }; // pocas salas ahora, todas luego
+MOVIE[9] = dates({ PY: [3, "2026-12-01"] });
 const CINES = { ES: [peli(1, "En Todas"), peli(5, "Solo España")], AR: [peli(1, "En Todas"), peli(2, "Porteña"), peli(3, "Rosarina"), ...DE_SOBRA.map((id) => peli(id, `Relleno ${id}`))], UY: [] };
 const SEV = { status: "Returning Series", next_episode_to_air: { season_number: 2, episode_number: 4, air_date: "2026-12-18" }, seasons: [{ season_number: 2, air_date: "2025-01-01" }],
   // como vienen de verdad: primero quien revende, y la misma con varios nombres
@@ -67,6 +68,7 @@ async function open(timezoneId, { before } = {}) {
       if (q.get("with_release_type") === "4") results = region ? [] : [peli(6, "Digital Aquí"), peli(7, "Digital Solo España")];
       else if (!region) results = [peli(8, "Del Mundo", "2026-12-18"), peli(1, "En Todas", "2026-12-12")];
       else if (q.get("release_date.gte") > "2026-12-17") results = region === "AR" ? [peli(4, "Nochevieja"), peli(2, "Porteña")] : [];
+      else if (q.get("release_date.lte") < "2026-12-06") results = region === "PY" ? [peli(9, "Gorda de hace 16 días")] : [];
       else results = CINES[region] || [];
     }
     r.fulfill({ json: { results } });
@@ -123,6 +125,7 @@ const pelis = async (page, d) => { await d.getByRole("tab", { name: "Pelis" }).c
   ok("   En plataformas: lo que ya se ve en Argentina, sin inventar la fecha", plat.includes("DigitalAquíStreamingFlow") && !plat.includes("DigitalSoloEspaña"));
   ok("   con estrenos de sobra, ni «internacionales» ni propone sumar otro", (await d.getByRole("region", { name: "Estrenos internacionales" }).count()) === 0 && (await d.getByRole("group", { name: "Sumar otro país" }).count()) === 0);
   ok("   a TMDB no se le pide nada de España", pedido.length > 0 && pedido.every((q) => q.region !== "ES" && q.watch_region !== "ES"));
+  ok("   teniendo de sobra, no va a buscar las de hace más de dos semanas", !pedido.some((q) => q["release_date.lte"] < "2026-12-06"));
   await page.screenshot({ path: "shot40-argentina.png" });
 
   // la ficha
@@ -160,6 +163,9 @@ const pelis = async (page, d) => { await d.getByRole("tab", { name: "Pelis" }).c
   ok("   «Así está bien» la quita y no vuelve", (await suma.count()) === 0);
   await page.evaluate(() => { const k = "butaca:country:v1"; const c = JSON.parse(localStorage.getItem(k)); if (c.alone !== "UY") throw new Error("no guardado"); });
   await u.getByRole("combobox", { name: "Tu país" }).selectOption("PY");
+  await u.getByRole("region", { name: "En cines", exact: true }).waitFor();
+  ok("   en Paraguay, con pocas, la de hace 16 días sigue en cartelera; sin reestrenos", (await texto(u, "En cines")).includes("Gordadehace16díasCines1dic") && pedido.some((q) => q.region === "PY" && q["release_date.lte"] < "2026-12-06" && q["primary_release_date.gte"] > "2025-11"));
+  ok("   y a ese país sí se lo vuelve a proponer", (await suma.count()) === 1);
   await u.getByRole("combobox", { name: "Tu país" }).selectOption("UY");
   await u.getByRole("region").first().waitFor();
   await page.waitForTimeout(300);
