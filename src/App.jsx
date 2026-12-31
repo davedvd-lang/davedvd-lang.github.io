@@ -19,7 +19,7 @@ import { alertScope, alertsEnabled, alertsSupported, alertWorthy, cancelSeriesAl
 import { disableDrive, driveLate, driveState, driveSupported, enableDrive, keepSaving, listDriveCopies, onDriveState, readDriveCopy, saveIfDue, saveToDrive } from "./drive.js";
 import {
   COUNTRY_GROUPS, countryAsked, countryFlag, countryIsGuess, countryName, countryOptions, countryScope, filmaffinityEdition,
-  getAlso, getCountry, richerCountries, setAlso, setCountry, shouldAskCountry, titlesAre,
+  getAlso, getCountry, richerCountries, setAlone, setAlso, setCountry, shouldAskCountry, titlesAre, wantsAlone,
 } from "./country.js";
 import Videoclub from "./videoclub.jsx";
 import { backupEnabled, mirrorStatus, onMirrorStatus, scheduleMirror, takeRestoredCount } from "./backup.js";
@@ -2346,6 +2346,7 @@ function NewsView({ lib, tmdbKey, alerts, country, also, onCountry, onAlso, onOp
   const [failed, setFailed] = useState(false);
   const [mine, setMine] = useState(null);
   const [guess, setGuess] = useState(countryIsGuess);
+  const [alone, setAloneNow] = useState(wantsAlone); // no quiere sumar otro país
 
   useEffect(() => {
     let alive = true;
@@ -2357,7 +2358,7 @@ function NewsView({ lib, tmdbKey, alerts, country, also, onCountry, onAlso, onOp
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tmdbKey, country, also]);
-  const pickCountry = (code) => { setGuess(false); onCountry(code); };
+  const pickCountry = (code) => { setGuess(false); onCountry(code); setAloneNow(wantsAlone()); };
 
   const ownedOf = (item) => lib.find((i) => sameItem(i, item));
   const week = dayFromToday(7);
@@ -2489,13 +2490,14 @@ function NewsView({ lib, tmdbKey, alerts, country, also, onCountry, onAlso, onOp
             <NewsSection title="Próximamente en cines" hint={also ? here("") : null} count={news.movies.soon.length}>
               {news.movies.soon.map((ev, i) => row(ev, i, { text: "Cines", cls: "bg-white/5 text-snow ring-line" }))}
             </NewsSection>
-            {news.movies.few && !also && (
+            {news.movies.few && !also && !alone && (
               <div className="mt-5 rounded-2xl bg-brass/10 p-4 ring-1 ring-brass/25" role="group" aria-label="Sumar otro país">
                 <p className="text-sm font-bold text-snow">De {countryName(country)} hay pocos estrenos apuntados</p>
                 <p className="mb-3 mt-1 text-xs leading-relaxed text-fog">
                   ¿Los juntamos con los de otro país? Los tuyos van siempre primero, y en los demás dice de dónde son.
                 </p>
                 <CountryChips options={richerCountries(country)} onPick={onAlso} other="Otro" except={country} />
+                <button onClick={() => { setAlone(); setAloneNow(true); }} className="mt-3 text-xs font-semibold text-fog underline-offset-2 hover:underline">Así está bien, solo los míos</button>
               </div>
             )}
             {/* países con pocos estrenos apuntados en TMDB: que la pantalla no se quede vacía */}

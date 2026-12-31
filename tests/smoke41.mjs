@@ -182,6 +182,16 @@ const listo = (page, tl) => page.waitForFunction((tl) => JSON.parse(localStorage
   await ctx.close();
 }
 
+// ─── 3 bis. en Estados Unidos los títulos alternativos son en inglés: no valen ───
+{
+  DB[9] = ["Artificial", "en", "Artificial España", null, [["US", "Someone's Artificial"], ["MX", "Artificial MX"]]];
+  const { ctx, page } = await open("America/New_York", { lib: [mia(1, 9)], country: "US" });
+  await listo(page, "MX");
+  ok("3 bis. en EE. UU., el de México, no el alternativo en inglés", (await lib(page))[1].title === "Artificial MX");
+  delete DB[9];
+  await ctx.close();
+}
+
 // ─── 4. sin red a medias: sigue otro día ───
 {
   const corte = { on: true };

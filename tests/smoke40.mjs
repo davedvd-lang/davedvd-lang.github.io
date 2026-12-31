@@ -33,8 +33,18 @@ const MOVIE = {
   7: { ...dates({ US: [4, "2026-12-05"] }), ...flat({ ES: "Filmin" }) },
   8: dates({ US: [3, "2026-12-18"] }),
 };
-const CINES = { ES: [peli(1, "En Todas"), peli(5, "Solo España")], AR: [peli(1, "En Todas"), peli(2, "Porteña"), peli(3, "Rosarina")], UY: [] };
-const SEV = { status: "Returning Series", next_episode_to_air: { season_number: 2, episode_number: 4, air_date: "2026-12-18" }, seasons: [{ season_number: 2, air_date: "2025-01-01" }], ...flat({ ES: "Apple TV+", AR: "Flow", UY: "HBO Max" }) };
+// (Argentina tiene de sobra; de verdad, 24)
+const DE_SOBRA = Array.from({ length: 8 }, (_, n) => 20 + n);
+for (const id of DE_SOBRA) MOVIE[id] = dates({ AR: [3, "2026-12-09"] });
+MOVIE[4] = dates({ AR: [3, "2026-12-31"] });
+MOVIE[2] = { release_dates: { results: [{ iso_3166_1: "AR", release_dates: [{ type: 2, release_date: "2026-12-10T00:00:00.000Z" }, { type: 3, release_date: "2026-12-30T00:00:00.000Z" }] }] } }; // pocas salas ahora, todas luego
+const CINES = { ES: [peli(1, "En Todas"), peli(5, "Solo España")], AR: [peli(1, "En Todas"), peli(2, "Porteña"), peli(3, "Rosarina"), ...DE_SOBRA.map((id) => peli(id, `Relleno ${id}`))], UY: [] };
+const SEV = { status: "Returning Series", next_episode_to_air: { season_number: 2, episode_number: 4, air_date: "2026-12-18" }, seasons: [{ season_number: 2, air_date: "2025-01-01" }],
+  // como vienen de verdad: primero quien revende, y la misma con varios nombres
+  "watch/providers": { results: {
+    ES: { flatrate: [{ provider_name: "Movistar Plus+ Ficción Total ", display_priority: 8 }, { provider_name: "HBO Max", display_priority: 19 }, { provider_name: "HBO Max Amazon Channel", display_priority: 87 }] },
+    AR: { flatrate: [{ provider_name: "MovistarTV", display_priority: 8 }, { provider_name: "Netflix", display_priority: 30 }, { provider_name: "Netflix Standard with Ads", display_priority: 42 }] },
+    UY: { flatrate: [{ provider_name: "HBO Max", display_priority: 6 }] } } } };
 const poster = { from: "#3b4863", to: "#0b0e16", emoji: "📺" };
 const LIB = [{ id: 1, type: "series", title: "Severance", year: 2022, tmdbId: 95396, status: "watching", genre: "Drama", synopsis: "Oficina.", seasons: [{ eps: 9, watched: 2 }], addedAt: 1, poster },
   { id: 2, type: "series", title: "Lost Allí", year: 2004, tmdbId: 77, status: "watching", genre: "Drama", synopsis: "Isla.", seasons: [{ eps: 9, watched: 2 }], addedAt: 2, poster }];
@@ -56,7 +66,7 @@ async function open(timezoneId, { before } = {}) {
       const region = q.get("region");
       if (q.get("with_release_type") === "4") results = region ? [] : [peli(6, "Digital Aquí"), peli(7, "Digital Solo España")];
       else if (!region) results = [peli(8, "Del Mundo", "2026-12-18"), peli(1, "En Todas", "2026-12-12")];
-      else if (q.get("release_date.gte") > "2026-12-17") results = region === "AR" ? [peli(4, "Nochevieja")] : [];
+      else if (q.get("release_date.gte") > "2026-12-17") results = region === "AR" ? [peli(4, "Nochevieja"), peli(2, "Porteña")] : [];
       else results = CINES[region] || [];
     }
     r.fulfill({ json: { results } });
@@ -103,11 +113,12 @@ const pelis = async (page, d) => { await d.getByRole("tab", { name: "Pelis" }).c
   const d = await novedades(page);
   const pide = d.getByRole("combobox", { name: "Tu país" });
   ok("   Novedades es de Argentina, sin más preguntas", (await pide.inputValue()) === "AR" && (await d.getByRole("note").count()) === 0);
-  ok("   Severance: en Flow, no en la plataforma española que había guardada", (await texto(d, "De tus series")).includes("SeveranceT2·E4Flow"));
+  ok("   Severance: en Netflix, no en la plataforma española que había guardada ni en quien la revende", (await texto(d, "De tus series")).includes("SeveranceT2·E4Netflix·"));
   await pelis(page, d);
   const cines = await texto(d, "En cines");
   ok("   En cines: los de Argentina, con su fecha (Hoy, no el 12 de España)", cines.includes("estrenosenArgentina") && cines.includes("EnTodasCinesHoy") && cines.includes("Porteña") && !cines.includes("SoloEspaña"));
   ok("   Próximamente: el del 31 en Argentina", (await texto(d, "Próximamente en cines")).includes("Nochevieja"));
+  ok("   una que ya está en pocas salas y luego en todas sale una vez, no dos", cines.includes("PorteñaCines10dic") && !(await texto(d, "Próximamente en cines")).includes("Porteña"));
   const plat = await texto(d, "Nuevas en plataformas");
   ok("   En plataformas: lo que ya se ve en Argentina, sin inventar la fecha", plat.includes("DigitalAquíStreamingFlow") && !plat.includes("DigitalSoloEspaña"));
   ok("   con estrenos de sobra, ni «internacionales» ni propone sumar otro", (await d.getByRole("region", { name: "Estrenos internacionales" }).count()) === 0 && (await d.getByRole("group", { name: "Sumar otro país" }).count()) === 0);
@@ -120,7 +131,7 @@ const pelis = async (page, d) => { await d.getByRole("tab", { name: "Pelis" }).c
   await page.getByText("Severance").first().click();
   const ficha = page.getByRole("dialog").last();
   await ficha.getByText("En streaming:").waitFor();
-  ok("   su ficha: en streaming, Flow", (await ficha.getByText("Flow", { exact: true }).count()) === 1 && (await ficha.getByText("Movistar Plus+").count()) === 0);
+  ok("   su ficha: Netflix (una vez, no también «with Ads») y MovistarTV detrás", /En streaming:\s*Netflix\s*MovistarTV\s*·/.test(await ficha.innerText()));
   await page.getByRole("button", { name: "Cerrar ficha" }).click();
   await page.waitForTimeout(450);
 
@@ -145,7 +156,14 @@ const pelis = async (page, d) => { await d.getByRole("tab", { name: "Pelis" }).c
 
   const suma = u.getByRole("group", { name: "Sumar otro país" });
   ok("   y propone juntarlos con los de otro país cercano", /De Uruguay hay pocos/.test(await suma.innerText()) && /Argentina[\s\S]*Brasil[\s\S]*Chile/.test(await suma.innerText()));
-  await suma.getByRole("button", { name: "Argentina" }).click();
+  await suma.getByRole("button", { name: /Así está bien/ }).click();
+  ok("   «Así está bien» la quita y no vuelve", (await suma.count()) === 0);
+  await page.evaluate(() => { const k = "butaca:country:v1"; const c = JSON.parse(localStorage.getItem(k)); if (c.alone !== "UY") throw new Error("no guardado"); });
+  await u.getByRole("combobox", { name: "Tu país" }).selectOption("PY");
+  await u.getByRole("combobox", { name: "Tu país" }).selectOption("UY");
+  await u.getByRole("region").first().waitFor();
+  await page.waitForTimeout(300);
+  await u.getByRole("combobox", { name: "Sumar otro país" }).selectOption("AR");
   await u.getByRole("region", { name: "En cines", exact: true }).waitFor();
   await page.waitForTimeout(300);
   const junto = await texto(u, "En cines");
@@ -169,7 +187,7 @@ const pelis = async (page, d) => { await d.getByRole("tab", { name: "Pelis" }).c
   await u.getByRole("combobox", { name: "Sumar otro país" }).selectOption("");
   await page.waitForTimeout(400);
   await pelis(page, u);
-  ok("   y se puede quitar", (await u.getByRole("region", { name: "En cines", exact: true }).count()) === 0 && (await suma.count()) === 1);
+  ok("   y se puede quitar", (await u.getByRole("region", { name: "En cines", exact: true }).count()) === 0);
 
   // cambiar dentro de Novedades, y que aguante
   await u.getByRole("combobox", { name: "Tu país" }).selectOption("ES");
@@ -190,6 +208,7 @@ const pelis = async (page, d) => { await d.getByRole("tab", { name: "Pelis" }).c
 {
   const { ctx, page, errors, pedido } = await open("Europe/Madrid");
   const d = await novedades(page);
+  ok("   Severance, en HBO Max: no en «Movistar Ficción Total», que la revende", (await texto(d, "De tus series")).includes("SeveranceT2·E4HBOMax·"));
   ok("4. con la hora de Madrid: España y sin aviso", (await d.getByRole("combobox", { name: "Tu país" }).inputValue()) === "ES" && (await d.getByRole("note").count()) === 0);
   await pelis(page, d);
   ok("   ni busca ni enseña nada de fuera", (await d.getByRole("region", { name: "Estrenos internacionales" }).count()) === 0 && pedido.filter((q) => q.with_release_type).every((q) => q.region === "ES"));
@@ -211,7 +230,7 @@ const pelis = async (page, d) => { await d.getByRole("tab", { name: "Pelis" }).c
   const g = await page.evaluate(() => ({ news: JSON.parse(localStorage.getItem("butaca:news:v2"))?.country, air: Object.values(JSON.parse(localStorage.getItem("butaca:airing:v1")) || {}).map((e) => `${e.c}:${e.on}`) }));
   await pelis(page, d);
   const c = await texto(d, "En cines");
-  ok(`4 bis. si cambias de país mientras carga, se queda lo del nuevo (${g.news}, ${g.air.join(" ")})`, g.news === "AR" && g.air.every((x) => x === "AR:Flow") && c.includes("Porteña") && !c.includes("SoloEspaña"));
+  ok(`4 bis. si cambias de país mientras carga, se queda lo del nuevo (${g.news}, ${g.air.join(" ")})`, g.news === "AR" && g.air.every((x) => x === "AR:Netflix" || x === "AR:Flow") && c.includes("Porteña") && !c.includes("SoloEspaña"));
   ok("   sin errores", errors.length === 0);
   await ctx.close();
 }

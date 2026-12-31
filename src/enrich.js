@@ -7,7 +7,7 @@
 // Todo se cachea en localStorage; sin conexión la app funciona igual con los
 // pósteres de degradado.
 
-import { countryScope, dataCountry, getAlso, getCountry, titlesAre } from "./country.js";
+import { countryScope, dataCountry, getAlso, getCountry, speaksSpanish, titlesAre } from "./country.js";
 
 const POSTER_CACHE = "butaca:posters:v1";
 export const TMDB_KEY = "butaca:tmdb-key";
@@ -180,7 +180,8 @@ function latinTitleOf(j, spain = "") {
   const also = (c) => others.find((x) => x.iso_3166_1 === c)?.title;
   return said(sheets.find((x) => x.iso_3166_1 === country)) || said(sheets.find((x) => x.iso_3166_1 === "MX"))
     || sheets.map(said).find(Boolean)
-    || [country, "MX", "AR", "CO", "CL", "PE"].map(also).find(Boolean)
+    // (los de EE. UU. son en inglés: «Luca Guadagnino's Artificial»)
+    || [["US", "PR"].includes(country) || !speaksSpanish(country) ? "MX" : country, "MX", "AR", "CO", "CL", "PE"].map(also).find(Boolean)
     || (OWN_WORDS.includes(j.original_language) ? ok(original) : "") || spain;
 }
 /** La sinopsis en el español de allí ("" si no la hay). */
@@ -252,7 +253,7 @@ export async function fetchStarterPicks(type, apiKey, page = 1) {
       if (r) { seen.add(r.tmdbId); out.push(r); }
     }
   }
-  return out;
+  return readableCards(out, apiKey, { texts: false }); // («किंग» → «King»)
 }
 
 /* TMDB, en español, deja en inglés los géneros propios de las series. */
@@ -312,7 +313,7 @@ export async function fetchExtras(item, apiKey) {
     include_video_language: "es,en",
   });
   const j = await getJSON(`https://api.themoviedb.org/3/${kind}/${item.tmdbId}?${q}`);
-  const seeIn = (c) => [...new Set((j["watch/providers"]?.results?.[dataCountry(c)]?.flatrate || []).map((p) => p.provider_name))].slice(0, 4);
+  const seeIn = (c) => platforms(j["watch/providers"]?.results?.[dataCountry(c)]?.flatrate).slice(0, 4);
   const providers = seeIn(getCountry());
   const also = getAlso() ? { code: getAlso(), providers: seeIn(getAlso()).filter((n) => !providers.includes(n)) } : null; // lo que añade el país que has sumado
   let actors = (j.credits?.cast || []).slice(0, 4);
@@ -615,14 +616,25 @@ async function inBatches(list, n, fn) {
   return out;
 }
 
-/** La plataforma PRINCIPAL en ese país ("" si no hay): la de más peso según JustWatch,
-    dejando para el final las variantes («Netflix Standard with Ads», «Crunchyroll
-    Amazon Channel»). `kinds`: suscripción y, si se pide, gratis o con anuncios. */
+/* Con los datos de verdad (31 dic 2026) «Harry Potter», de HBO Max, salía como de Movistar
+   en España («Ficción Total», un paquete que revende otras) y en Argentina («MovistarTV»):
+   JustWatch los pone antes. Van detrás de las plataformas de verdad, y las variantes de una
+   misma («Netflix Standard with Ads», «Crunchyroll Amazon Channel»), al final. */
+const VARIANT = /(amazon|apple tv).* channel|with ads|con anuncios|\bpremium$/i;
+const RESELLER = /ficción total|movistar ?tv|fubo|tivify|claro ?tv|\bdgo\b|directv|\bflow\b|telecentro|izzi|tigo/i;
+const byWeight = (list) => {
+  const rank = (p) => (VARIANT.test(p.provider_name) ? 1e4 : RESELLER.test(p.provider_name) ? 5e3 : 0) + (p.display_priority ?? 999);
+  return [...list].sort((a, b) => rank(a) - rank(b)).map((p) => shortPlatform(p.provider_name));
+};
+/** Todas las de una lista, sin repetir la misma con otro nombre: de «Netflix, Netflix Standard
+    with Ads, HBO Max, HBO Max Amazon Channel», «Netflix, HBO Max». */
+const platforms = (list = []) => byWeight(list).filter((n, i, all) => all.indexOf(n) === i && !all.some((o) => o !== n && n.startsWith(`${o} en `)));
+
+/** La plataforma PRINCIPAL en ese país ("" si no hay): la de más peso según JustWatch. `kinds`: suscripción y, si se pide, gratis o con anuncios. */
 function providerIn(country, j, kinds = ["flatrate"]) {
   const here = j?.["watch/providers"]?.results?.[dataCountry(country)] || {};
   const list = kinds.map((k) => here[k]).find((l) => l?.length) || [];
-  const rank = (p) => (/(amazon|apple tv).* channel|with ads|con anuncios/i.test(p.provider_name) ? 1e4 : 0) + (p.display_priority ?? 999);
-  return shortPlatform([...list].sort((a, b) => rank(a) - rank(b))[0]?.provider_name || "");
+  return byWeight(list)[0] || "";
 }
 
 /** «MGM Plus Amazon Channel» → «MGM+ en Prime»: que quepa en la fila junto a la fecha. */
@@ -632,7 +644,7 @@ function shortPlatform(name) {
     .replace(/ Amazon Channel$/i, " en Prime").replace(/ Apple TV Channel$/i, " en Apple TV")
     .replace(/^Amazon Prime Video/i, "Prime Video")
     .replace(/^Movistar Plus\+.*$/i, "Movistar Plus+")
-    .replace(/^(MGM|Disney|Paramount) Plus\b/i, "$1+");
+    .replace(/^(MGM|Disney|Paramount) Plus\b/i, "$1+").replace(/^Paramount\+ (Premium|Essential)$/i, "Paramount+");
 }
 /** Dónde verla: en tu país y, si allí no está, en el que has sumado (`place` lo dice). */
 function whereToSee(j, kinds, countries = [getCountry(), getAlso()]) {
@@ -733,19 +745,25 @@ async function moviesOf(country, ask) {
   let onTv = streaming.filter((m) => m.provider);
   // fuera de España muchas llegadas a plataformas no tienen fecha local apuntada: valen las
   // digitales de cualquier país que YA se puedan ver en el tuyo (sin fecha, que no se sabe)
-  if (country !== "ES" && onTv.length < FEW) {
+  if (country !== "ES" && onTv.length < ENOUGH) {
     const have = new Set([...cinema, ...onTv, ...soon].map((m) => m.item.tmdbId));
     onTv = [...onTv, ...(await list(digital, [4], { region: false, general: false })).filter((m) => m.provider && !have.has(m.item.tmdbId))];
   }
-  return { cinema, streaming: onTv, soon };
+  // en salas contadas ahora y en todas más adelante: una sola vez, en cartelera
+  const now = new Set(cinema.map((m) => m.item.tmdbId));
+  return { cinema, streaming: onTv, soon: soon.filter((m) => !now.has(m.item.tmdbId)) };
 }
 
-const FEW = 4; // con menos estrenos que estos, se ofrece sumar otro país y se completa con lo internacional
+/* Medido con datos de verdad (31 dic 2026), en cines ahora + próximamente: España, Argentina y
+   México, 24; Chile y Colombia, 17-19; Uruguay, 9; Bolivia, 8; Ecuador, 5; Guatemala, 4; Costa
+   Rica y El Salvador, 3; R. Dominicana, 1; Cuba, 0. */
+const ENOUGH = 10; // con menos que estos, se ofrece sumar otro país
+const FEW = 6;     // y con menos que estos, se completa con lo internacional
 async function newsMovies(ask) {
   const country = getCountry();
   const also = getAlso();
   const [mine, theirs] = await Promise.all([moviesOf(country, ask), also ? moviesOf(also, ask) : null]);
-  const few = country !== "ES" && mine.cinema.length + mine.soon.length < FEW;
+  const few = country !== "ES" && mine.cinema.length + mine.soon.length < ENOUGH;
   // lo de tu país manda: del otro, solo lo que en el tuyo no sale en ninguna lista
   const seen = new Set(Object.values(mine).flat().map((m) => m.item.tmdbId));
   const others = (l) => l.filter((m) => !seen.has(m.item.tmdbId) && seen.add(m.item.tmdbId));
@@ -755,7 +773,8 @@ async function newsMovies(ask) {
   const soon = both("soon");
   let world = [];
   if (country !== "ES" && cinema.length + soon.length < FEW) {
-    world = others(await movieList(ask, country, { with_release_type: "2|3", "primary_release_date.gte": dayFromToday(-14), "primary_release_date.lte": dayFromToday(45) }, [3, 2], { region: false }));
+    world = others(await movieList(ask, country, { with_release_type: "2|3", "primary_release_date.gte": dayFromToday(-14), "primary_release_date.lte": dayFromToday(45),
+      with_original_language: "en|es" }, [3, 2], { region: false })); // sin esto se colaban turcas e indias que allí no llegan
   }
   const newest = (a, b) => b.date.localeCompare(a.date);
   const first = (a, b) => (a.date || "9").localeCompare(b.date || "9"); // sin fecha, al final

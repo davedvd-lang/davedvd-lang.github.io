@@ -81,30 +81,31 @@ for (const q of ["mi pobre angelito", "duro de matar", "solo en casa", "la novic
 console.log("\n##FICHAS (plataformas y tráiler)");
 for (const code of ["ES", "MX", "AR", "UY", "BO", "VE", "CU"]) {
   pon(code, code === "BO" ? "AR" : "");
-  for (const it of [{ type: "series", tmdbId: 1396, title: "Breaking Bad" }, { type: "movie", tmdbId: 771, title: "Home Alone" }, { type: "movie", tmdbId: 150540, title: "Inside Out" }]) {
+  for (const it of [{ type: "series", tmdbId: 224372, title: "Un caballero de los 7 reinos" }, { type: "series", tmdbId: 1396, title: "Breaking Bad" }, { type: "movie", tmdbId: 771, title: "Home Alone" }, { type: "movie", tmdbId: 150540, title: "Inside Out" }]) {
     const x = await A.fetchExtras(it, KEY);
     console.log(`${code} ${it.title}: ${x.providers.join(", ") || "—"}${x.also ? ` + ${x.also.code}: ${x.also.providers.join(", ") || "—"}` : ""} · ${x.trailer || "sin tráiler"} · ${(x.synopsis || "").slice(0, 70)}`);
   }
 }
 // crudo de unas cuantas fichas, para comprobar cómo vienen los datos
 console.log("\n##CRUDO");
-for (const p of ["movie/771", "movie/562", "tv/2004"]) {
+for (const p of ["movie/1314481", "tv/258862", "movie/2164", "movie/9377"]) {
   const j = await (await fetch(`https://api.themoviedb.org/3/${p}?api_key=${KEY}&language=es-MX&append_to_response=translations,alternative_titles`)).json();
   console.log(p, JSON.stringify({ title: j.title || j.name, overview: (j.overview || "").slice(0, 40), poster: j.poster_path, es: j.translations.translations.filter((t) => t.iso_639_1 === "es").map((t) => [t.iso_3166_1, t.data.title ?? t.data.name, (t.data.overview || "").slice(0, 30)]), alt: (j.alternative_titles.titles || j.alternative_titles.results).filter((t) => ["ES", "MX", "AR", "CL", "CO", "PE", "UY", "VE"].includes(t.iso_3166_1)) }));
 }
+for (const l of ["es-ES", "es-MX"]) { const j = await (await fetch(`https://api.themoviedb.org/3/search/movie?api_key=${KEY}&language=${l}&query=The%20Devil%20Wears%20Prada%202`)).json(); console.log("lista", l, JSON.stringify(j.results.slice(0, 1).map((r) => [r.id, r.title, r.original_title, (r.overview || "").slice(0, 40)]))); }
 const reg = await (await fetch(`https://api.themoviedb.org/3/watch/providers/regions?api_key=${KEY}&language=es-ES`)).json();
 console.log("paises con plataformas:", reg.results.map((r) => r.iso_3166_1).join(" "));
 console.log(`\nconsultas: ${consultas} · fallos: ${fallos.length} ${fallos.slice(0, 8).join(" ; ")}`);
 
 // lo que pide la app en estos países, para abrirla en local con datos de verdad
 grabar = {};
-for (const [a, b] of [["AR", ""], ["UY", ""], ["UY", "AR"], ["BO", ""], ["MX", ""]]) { pon(a, b); await A.fetchNews(KEY); }
+for (const [a, b] of [["ES", ""], ["AR", ""], ["UY", ""], ["UY", "AR"], ["DO", ""]]) { pon(a, b); await A.fetchNews(KEY); }
 const lite = Object.fromEntries(Object.entries(grabar).map(([k, { status, text }]) => {
   const j = JSON.parse(text);
   if (j.translations) j.translations.translations = j.translations.translations.filter((t) => ["es", "en"].includes(t.iso_639_1));
   for (const x of ["production_companies", "production_countries", "spoken_languages", "networks", "belongs_to_collection", "created_by"]) delete j[x];
-  if (j.release_dates) j.release_dates.results = j.release_dates.results.filter((r) => "ES AR UY BO MX US BR CL".includes(r.iso_3166_1));
-  const wp = j["watch/providers"]?.results; if (wp) j["watch/providers"].results = Object.fromEntries(Object.entries(wp).filter(([c]) => ["ES", "AR", "UY", "BO", "MX"].includes(c)));
+  if (j.release_dates) j.release_dates.results = j.release_dates.results.filter((r) => "ES AR UY DO".includes(r.iso_3166_1));
+  const wp = j["watch/providers"]?.results; if (wp) j["watch/providers"].results = Object.fromEntries(Object.entries(wp).filter(([c]) => ["ES", "AR", "UY", "DO"].includes(c)));
   return [k, status === 200 ? j : { __status: status }];
 }));
 const b64 = gzipSync(JSON.stringify(lite), { level: 9 }).toString("base64");

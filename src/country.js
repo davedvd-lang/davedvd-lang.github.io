@@ -10,7 +10,7 @@
 // app no se le pregunta nada.
 //
 // Y se puede SUMAR otro país: de los pequeños TMDB sabe pocos estrenos.
-const KEY = "butaca:country:v1"; // { code, also, auto, asked } — auto: sin confirmar por la persona
+const KEY = "butaca:country:v1"; // { code, also, auto, asked, alone } — auto: sin confirmar por la persona
 
 const SPANISH = {
   AR: "Argentina", BO: "Bolivia", CL: "Chile", CO: "Colombia", CR: "Costa Rica", CU: "Cuba", EC: "Ecuador",
@@ -24,6 +24,7 @@ const OTHERS = {
 };
 export const COUNTRY_GROUPS = [["Países donde se habla español", SPANISH], ["Otros países", OTHERS]];
 
+export const speaksSpanish = (code) => !!SPANISH[code];
 export const countryName = (code) => SPANISH[code] || OTHERS[code] || "";
 /** 🇦🇷 (en Windows se ven las letras, «AR») */
 export const countryFlag = (code) => String.fromCodePoint(...[...code].map((c) => 0x1f1a5 + c.charCodeAt(0)));
@@ -96,6 +97,9 @@ export const getCountry = () => read().code;
 /** El país que has sumado al tuyo, o "". */
 export const getAlso = () => (read().also && read().also !== read().code ? read().also : "");
 export const setCountry = (code) => { if (countryName(code)) save({ ...read(), code, also: getAlso() === code ? "" : getAlso(), auto: false }); };
+/** «Así está bien»: que Novedades no vuelva a proponer sumar otro (hasta que cambie de país). */
+export const wantsAlone = () => read().alone === read().code;
+export const setAlone = () => save({ ...read(), alone: read().code });
 export const setAlso = (code) => save({ ...read(), also: countryName(code) && code !== read().code ? code : "" });
 
 /** ¿Hay que preguntárselo a quien ya usaba la app? Solo si no lo ha dicho y no parece España. */
