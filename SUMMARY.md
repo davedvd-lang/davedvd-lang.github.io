@@ -107,13 +107,14 @@ también el proyecto Android) → `node tests/smoke8.mjs` → commit + push a `m
    y ficha legibles, Videoclub y Hoy recolocada. El AAB lo sube el usuario a Play Console.
    **Para después**: guardar sin el tope de 5 MB (IndexedDB); reto del año (en Stats); ranking para
    compartir; importar de Letterboxd, TV Time…; «Mis plataformas», si el usuario la quiere.
-   **1.18 (principios de enero de 2027), en la rama de trabajo, lista para publicar**: el país de
+   **1.18, publicada en `main`** (2026-12-31, con el sí del usuario; el AAB lo sube él a Play Console,
+   aconsejado empezar por el 20 %): el país de
    cada uno (preguntado, y se puede sumar otro), los títulos de Latinoamérica, los avisos que no
    se pierden, «Estrenos de estos días» (antes «de esta semana»), la bienvenida bien colocada en
    móviles pequeños, el neón del Videoclub ya no cruza la barra de estado al bajar, el crédito
    de TVmaze y el aviso de derechos (`LICENSE`, a nombre de Wothan, el desarrollador que sale en
    Google Play). Comprobada con datos reales de TMDB
-   (el usuario la quiere «lanzar directa», sin prueba interna). Falta su sí para `main`.
+   (el usuario la quiere «lanzar directa», sin prueba interna).
    **Después**: reto del año (propuesto, sin confirmar); animación de entrar en la tienda en el
    Videoclub (idea del usuario, 2026-12-31: «más adelante»); y, si esto funciona, la app en
    inglés para Estados Unidos y Reino Unido y algún país europeo (también idea suya).
